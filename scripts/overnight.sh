@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.." || exit 1
 set -e
 s="python3 scripts/sweep.py results/sweep.jsonl --engines duckdb,polars,dask,spark --queries 1,3,9,18,21"
 $s --sfs 10,30 --repeats 3 --timeout 1800
-# Dask varies by up to 1.8x between runs on a quiet machine, so it gets five runs where the others get three.
+# Dask varies by up to 2.2x between runs on a quiet machine, so it gets five runs where the others get three.
 $s --engines dask --sfs 10,30 --repeats 5 --timeout 1800
 $s --sfs 100 --repeats 1 --timeout 1800
 $s --sfs 300 --repeats 1 --timeout 1200
