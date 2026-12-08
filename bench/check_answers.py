@@ -1,0 +1,78 @@
+"""Compare each engine's result values for one query at scale factor 1, on the converted data every engine reads,
+against DuckDB on the original exact-decimal data, column by column, with a relative tolerance for floating-point
+sums. Run inside the benchmark container.
+
+usage: check_answers.py QUERY
+"""
+
+import importlib
+import os
+import sys
+
+import numpy as np
+import pandas as pd
+
+run = None
+
+
+def frame(engine):
+    run.ENGINE = engine
+    if engine == "duckdb":
+        import duckdb  # noqa: F401
+        con_query = run.duckdb_query()
+        captured = con_query.__closure__
+        # rerun through the same path but keep the rows
+        sql = [c.cell_contents for c in captured if isinstance(c.cell_contents, dict)][0]["sql"]
+        con = [c.cell_contents for c in captured if hasattr(c.cell_contents, "sql")][0]
+        return con.sql(sql).df()
+    if engine == "polars":
+        import polars as pl
+        mod = importlib.import_module(f"queries.polars.q{run.QUERY}")
+        return mod.q(**{t: pl.scan_parquet(f"{run.DATA}/{t}/*.parquet") for t in run.TABLES}).collect().to_pandas()
+    if engine == "dask":
+        fn = run.dask_query()
+        return [c.cell_contents for c in fn.__closure__][0].compute()
+    if engine == "spark":
+        fn = run.spark_query()
+        return [c.cell_contents for c in fn.__closure__][0]["df"].toPandas()
+
+
+def normalize(df):
+    df = df.reset_index(drop=True)
+    out = pd.DataFrame()
+    for i, c in enumerate(df.columns):
+        col = df[c]
+        if pd.api.types.is_numeric_dtype(col) or str(col.dtype).startswith("decimal") or col.dtype == object and len(col) and isinstance(col.iloc[0], __import__("decimal").Decimal):
+            out[i] = pd.to_numeric(col.astype(float))
+        elif pd.api.types.is_datetime64_any_dtype(col) or "date" in str(col.dtype):
+            out[i] = pd.to_datetime(col.astype(str)).dt.date.astype(str)
+        else:
+            out[i] = col.astype(str).str.strip()
+    return out
+
+
+if __name__ == "__main__":
+    # run.py reads its arguments at import, and Dask's worker processes re-import this module, so import it only here
+    sys.argv = [sys.argv[0], "duckdb", "1", sys.argv[1]]
+    sys.path.insert(0, "/bench")
+    run = importlib.import_module("run")
+    converted = run.DATA
+    run.DATA = converted.removesuffix("-relaxed")
+    ref = normalize(frame("duckdb"))
+    run.DATA = converted
+    for engine in ["duckdb", "polars", "dask", "spark"]:
+        got = normalize(frame(engine))
+        problems = []
+        if got.shape != ref.shape:
+            problems.append(f"shape {got.shape} vs {ref.shape}")
+        else:
+            for i in ref.columns:
+                a, b = ref[i], got[i]
+                if pd.api.types.is_float_dtype(a):
+                    if not np.allclose(a.to_numpy(float), b.to_numpy(float), rtol=1e-6, equal_nan=True):
+                        worst = np.max(np.abs(a.to_numpy(float) - b.to_numpy(float)) / np.maximum(np.abs(a.to_numpy(float)), 1e-12))
+                        problems.append(f"column {i} values differ, largest relative difference {worst:.2e}")
+                elif not (a.values == b.values).all():
+                    problems.append(f"column {i} differs, e.g. {a[a != b].iloc[0]!r} vs {b[a != b].iloc[0]!r}")
+        print(f"q{run.QUERY} {engine}: {'match' if not problems else '; '.join(problems)}", flush=True)
+    os._exit(0)

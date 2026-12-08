@@ -1,0 +1,198 @@
+"""Run one TPC-H-derived query on one engine inside the benchmark container and print one JSON result line.
+
+The query texts come from pola-rs/polars-benchmark (DuckDB SQL, Spark SQL, Polars) and coiled/benchmarks (Dask),
+mounted at /queries. While the query runs, a sampler records the container's peak anonymous memory (cgroup
+memory.stat, so page cache is excluded) and the peak size of the spill directory.
+
+With PROFILE=tuned, each engine also gets the setting its own documentation suggests for larger-than-memory work.
+
+usage: run.py ENGINE SF QUERY
+"""
+
+import importlib
+import json
+import os
+import sys
+import threading
+import time
+import traceback
+
+ENGINE, SF, QUERY = sys.argv[1], sys.argv[2], int(sys.argv[3])
+TUNED = os.environ.get("PROFILE") == "tuned"
+# Every engine reads the same copy, with dates as timestamp_s and decimals as double (scripts/relax.py): the schema
+# Coiled's Dask queries were written for and the one Coiled's TPC-H comparison gave all four engines.
+DATA = f"/data/sf{SF}-relaxed"
+SPILL = "/spill"
+TABLES = ["customer", "lineitem", "nation", "orders", "part", "partsupp", "region", "supplier"]
+CPUS = len(os.sched_getaffinity(0))
+MEM = int(open("/sys/fs/cgroup/memory.max").read())
+
+peak = {"anon": 0, "spill": 0}
+done = threading.Event()
+
+
+def spill_bytes():
+    total = 0
+    for root, _, files in os.walk(SPILL):
+        for f in files:
+            try:
+                total += os.lstat(os.path.join(root, f)).st_blocks * 512
+            except FileNotFoundError:
+                pass
+    return total
+
+
+def sample():
+    while not done.is_set():
+        for line in open("/sys/fs/cgroup/memory.stat"):
+            if line.startswith("anon "):
+                peak["anon"] = max(peak["anon"], int(line.split()[1]))
+                break
+        peak["spill"] = max(peak["spill"], spill_bytes())
+        done.wait(0.25)
+
+
+def duckdb_query():
+    import duckdb
+
+    sys.path.insert(0, "/queries/polars-benchmark")
+    utils = importlib.import_module("queries.duckdb.utils")
+    con = duckdb.connect()
+    con.execute(f"SET temp_directory = '{SPILL}'")
+    # DuckDB counts the host's CPUs, not the container's cpuset, so it would start more threads than it has cores
+    con.execute(f"SET threads = {CPUS}")
+    if TUNED:
+        con.execute("SET preserve_insertion_order = false")
+    for t in TABLES:
+        con.execute(f"CREATE VIEW {t} AS SELECT * FROM read_parquet('{DATA}/{t}/*.parquet')")
+    utils._scan_ds = lambda t: t
+    captured = {}
+    utils.run_query = lambda n, sql: captured.setdefault("sql", sql)
+    importlib.import_module(f"queries.duckdb.q{QUERY}").q()
+    return lambda: len(con.sql(captured["sql"]).fetchall())
+
+
+def polars_query():
+    # Polars spills to /var/tmp/polars-$USER/spill by default; put it where the sampler and the other engines spill
+    os.environ["POLARS_OOC_SPILL_DIR"] = SPILL
+    if TUNED:
+        os.environ["POLARS_OOC_DISK_BUDGET_MB"] = str(600_000)
+    import polars as pl
+
+    sys.path.insert(0, "/queries/polars-benchmark")
+    mod = importlib.import_module(f"queries.polars.q{QUERY}")
+    lf = mod.q(**{t: pl.scan_parquet(f"{DATA}/{t}/*.parquet") for t in TABLES})
+    return lambda: lf.collect().height
+
+
+def dask_query():
+    from distributed import Client, LocalCluster
+
+    sys.path.insert(0, "/queries/coiled-benchmarks/tests/tpch")
+    import dask.dataframe as dd
+    import dask_queries
+
+    # Dask otherwise makes one partition per file, which ran its workers out of memory in testing; 64 MiB blocks split each
+    # lineitem file in four.
+    original = dd.read_parquet
+    dd.read_parquet = lambda path, **kwargs: original(path, blocksize="64MiB", **kwargs)
+
+    workers, threads = (1, CPUS) if TUNED else (CPUS // 2, 2)
+    cluster = LocalCluster(n_workers=workers, threads_per_worker=threads, local_directory=SPILL)
+    client = Client(cluster)
+    df = getattr(dask_queries, f"query_{QUERY:02d}")(f"{DATA}/", None, int(SF))
+    return lambda: len(df.compute())
+
+
+def start_standalone():
+    """Start a Spark standalone master and two workers of half the cores each in this container, so the cluster shares
+    the same CPU and memory limits as local mode. Returns the master URL."""
+    import subprocess
+    import urllib.request
+
+    import pyspark
+
+    spark_class = os.path.join(os.path.dirname(pyspark.__file__), "bin", "spark-class")
+    # the master and worker daemons default to 1 GB heaps each; they need far less, and the executors need the room
+    env = dict(os.environ, SPARK_LOCAL_DIRS=SPILL, SPARK_WORKER_DIR="/tmp/work", SPARK_DAEMON_MEMORY="512m")
+    log = open("/tmp/daemons.log", "w")
+    subprocess.Popen([spark_class, "org.apache.spark.deploy.master.Master", "--host", "127.0.0.1"], env=env,
+                     stdout=log, stderr=log)
+    for _ in range(2):
+        subprocess.Popen([spark_class, "org.apache.spark.deploy.worker.Worker", "spark://127.0.0.1:7077",
+                          "--cores", str(CPUS // 2), "--memory", "5g"], env=env, stdout=log, stderr=log)
+    for _ in range(120):
+        try:
+            state = json.load(urllib.request.urlopen("http://127.0.0.1:8080/json/"))
+            if state["aliveworkers"] == 2:
+                return "spark://127.0.0.1:7077"
+        except OSError:
+            pass
+        time.sleep(1)
+    raise RuntimeError("standalone cluster did not start")
+
+
+def spark_query():
+    from pyspark.sql import SparkSession
+
+    sys.path.insert(0, "/queries/polars-benchmark")
+    utils = importlib.import_module("queries.pyspark.utils")
+    if ENGINE == "spark-standalone":
+        # same 10 GB of heap as local mode: 2 GB for the driver, 4 GB for each of two executors
+        spark = (
+            SparkSession.builder.master(start_standalone())
+            .config("spark.driver.memory", "2g")
+            .config("spark.executor.memory", "4g")
+            .config("spark.executor.cores", str(CPUS // 2))
+        )
+    else:
+        spark = SparkSession.builder.master(f"local[{CPUS}]").config(
+            "spark.driver.memory", os.environ["SPARK_DRIVER_MEMORY"])
+    spark = (
+        spark.config("spark.local.dir", SPILL)
+        .config("spark.log.level", "ERROR")
+        .config("spark.ui.enabled", "false")
+    )
+    if TUNED:
+        # more shuffle partitions as data grows, so each sorts and spills in smaller pieces; AQE coalesces small ones
+        spark = spark.config("spark.sql.shuffle.partitions", str(max(200, 8 * int(SF))))
+    spark = spark.getOrCreate()
+
+    def read(t):
+        df = spark.read.parquet(f"{DATA}/{t}")
+        df.createOrReplaceTempView(t)
+        return df
+
+    utils._read_ds = read
+    captured = {}
+    utils.run_query = lambda n, df: captured.setdefault("df", df)
+    importlib.import_module(f"queries.pyspark.q{QUERY}").q()
+    return lambda: len(captured["df"].collect())
+
+
+def main():
+    result = {"engine": ENGINE, "sf": SF, "query": QUERY, "profile": "tuned" if TUNED else "default", "cpus": CPUS,
+              "mem_limit": MEM}
+    threading.Thread(target=sample, daemon=True).start()
+    t0 = time.monotonic()
+    try:
+        execute = {"duckdb": duckdb_query, "polars": polars_query, "dask": dask_query, "spark": spark_query,
+                   "spark-standalone": spark_query}[ENGINE]()
+        result["setup_s"] = round(time.monotonic() - t0, 2)
+        t1 = time.monotonic()
+        result["rows"] = execute()
+        result["query_s"] = round(time.monotonic() - t1, 2)
+        result["status"] = "ok"
+    except BaseException as e:  # noqa: BLE001 - every failure is a result to record
+        result["status"] = "error"
+        result["error"] = f"{type(e).__name__}: {e}"[:500]
+        traceback.print_exc(file=sys.stderr)
+    done.set()
+    result["peak_anon_gb"] = round(peak["anon"] / 2**30, 2)
+    result["peak_spill_gb"] = round(peak["spill"] / 2**30, 2)
+    print("RESULT " + json.dumps(result), flush=True)
+    os._exit(0)
+
+
+if __name__ == "__main__":
+    main()

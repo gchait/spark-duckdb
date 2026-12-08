@@ -1,0 +1,56 @@
+# Single node or distributed engines
+
+Research and measurements behind the guyc.at post on Spark, DuckDB, Polars and Dask for medium-sized data.
+
+- `research_notes/` holds sourced findings, one file per topic, and `reports/` the synthesis. Every fact there carries
+  the URL it came from and a quote.
+- `docker/Dockerfile` builds the one image every engine runs in, with pinned versions.
+- `bench/run.py` runs one query on one engine inside that image and prints one result line; `bench/check_answers.py`
+  compares every engine's answers against DuckDB on the exact-decimal data.
+- `scripts/sweep.py` runs `bench/run.py` once per container and appends to `results/*.jsonl`; `scripts/overnight.sh`
+  is the queue, and `scripts/bench.sh start|stop|status` runs it in the background. Stopping loses only the query in
+  flight; starting again skips what the results file already has.
+- `scripts/relax.py` writes the converted copy every engine reads, and `scripts/sizes.py` writes `results/sizes.txt`.
+
+## Recreating the data
+
+`data/` is gitignored. With a venv holding `tpchgen-cli`, `duckdb` and `pyarrow` at the versions in the Dockerfile:
+
+```sh
+for sf in 1 10 30 100 300; do tpchgen-cli parquet -s $sf --parts $((sf * 2)) -o data/sf$sf; done
+for sf in 1 10 30 100 300; do python scripts/relax.py $sf; done
+git clone https://github.com/pola-rs/polars-benchmark data/polars-benchmark    # a252141
+git clone https://github.com/coiled/benchmarks data/coiled-benchmarks          # b32dbf8
+docker build -t sdbench docker
+```
+
+## Method
+
+Each run is a fresh container limited to 8 CPU threads (`--cpuset-cpus 0-7`, four cores with their hyperthreads) and
+14 GB of memory with no swap. That is 1.75 GB per thread, near cloud compute-optimized machines and below
+general-purpose ones (4 GB per vCPU), which weighs more on the JVM and Dask than on DuckDB and Polars.
+
+- **Queries:** Q1 (scan and aggregate), Q3 (join), Q9 (six-table join), Q18 (large group-by) and Q21 (lineitem joined
+  to itself), from polars-benchmark for DuckDB, Polars and Spark SQL and from Coiled's benchmarks for Dask.
+- **Data:** every engine reads the same copy, with dates as `timestamp_s` and decimals as `double`: the schema
+  Coiled's Dask queries need and the one Coiled's comparison gave all four engines. At scale factor 1, all five
+  queries on all four engines match DuckDB's answers on the exact-decimal data.
+- **Defaults, plus what is needed to run:** DuckDB's threads are set to the container's CPUs (it counts the host's),
+  Spark's driver memory to 10 GB (it ignores the container limit and defaults to 1 GB), Dask reads in 64 MiB blocks
+  (one partition per file ran its workers out of memory), and every engine's scratch directory is `/spill`.
+- **Tuned profile:** DuckDB `preserve_insertion_order = false`; Polars' spill disk budget raised from 64 GB; Spark
+  shuffle partitions grown with the scale factor. Dask's tuned run is an alternative layout, one worker with all 8
+  threads instead of four with two, so a single worker gets the whole memory budget.
+- **Spark standalone:** a master and two 4-core executors inside the same container limits, with the same 10 GB of
+  heap as local mode, to measure what clustering costs when it adds no hardware.
+- **Measured:** query time (startup excluded; total wall time recorded too), peak anonymous memory of the container
+  (page cache excluded) and peak size of the scratch directory. Scratch use includes Spark's and Dask's normal shuffle
+  files, so it is not only memory-pressure spill.
+
+## Caveats
+
+- Absolute times come from a WSL2 virtual machine; spill goes through its virtual disk, which is slower than bare
+  NVMe and weighs on the engines that spill most.
+- Scale factors 10 and 30 report the median of three runs; 100 and 300 run once, with a 30- and 20-minute cap.
+- This workload is derived from the TPC-H Benchmark and is not comparable to published TPC-H Benchmark results, as
+  this implementation does not comply with all requirements of the TPC-H Benchmark.

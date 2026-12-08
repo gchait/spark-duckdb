@@ -1,0 +1,5 @@
+sf1-relaxed: 0.3 GB on disk (0.02x), 0.7 GB uncompressed (0.04x)
+sf10-relaxed: 3.5 GB on disk (0.23x), 7.1 GB uncompressed (0.47x)
+sf30-relaxed: 10.7 GB on disk (0.71x), 22.0 GB uncompressed (1.46x)
+sf100-relaxed: 36.0 GB on disk (2.39x), 73.4 GB uncompressed (4.88x)
+sf300-relaxed: 109.0 GB on disk (7.25x), 220.1 GB uncompressed (14.64x)

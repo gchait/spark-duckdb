@@ -1,0 +1,15 @@
+#!/bin/bash
+# Default profile at every scale factor, then the tuned profile at the two larger-than-RAM ones.
+cd "$(dirname "$0")/.." || exit 1
+set -e
+s="python3 scripts/sweep.py results/sweep.jsonl --engines duckdb,polars,dask,spark --queries 1,3,9,18,21"
+$s --sfs 10,30 --repeats 3 --timeout 1800
+$s --sfs 100 --repeats 1 --timeout 1800
+$s --sfs 300 --repeats 1 --timeout 1200
+$s --sfs 100 --repeats 1 --timeout 1800 --profile tuned
+$s --sfs 300 --repeats 1 --timeout 1200 --profile tuned
+# Spark as a standalone cluster on the same 8 threads and 14 GB: what clustering costs when it adds no hardware.
+$s --engines spark-standalone --sfs 10,30 --repeats 3 --timeout 1800
+$s --engines spark-standalone --sfs 100 --repeats 1 --timeout 1800
+# A second pass of the small scale factors into its own file, to check that results reproduce.
+python3 scripts/sweep.py results/sweep_clean.jsonl --engines duckdb,polars,dask,spark --queries 1,3,9,18,21 --sfs 10,30 --repeats 3 --timeout 1800
