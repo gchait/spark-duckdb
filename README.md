@@ -51,6 +51,7 @@ general-purpose ones (4 GB per vCPU), which weighs more on the JVM and Dask than
 
 - Absolute times come from a WSL2 virtual machine; spill goes through its virtual disk, which is slower than bare
   NVMe and weighs on the engines that spill most.
-- Scale factors 10 and 30 report the median of three runs; 100 and 300 run once, with a 30- and 20-minute cap.
+- Scale factors 10 and 30 report the median of three runs, five for Dask, whose times vary more between runs; 100
+  and 300 run once, with a 30- and 20-minute cap.
 - This workload is derived from the TPC-H Benchmark and is not comparable to published TPC-H Benchmark results, as
   this implementation does not comply with all requirements of the TPC-H Benchmark.
