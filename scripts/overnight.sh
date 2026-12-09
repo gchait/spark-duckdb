@@ -15,3 +15,5 @@ $s --engines spark-standalone --sfs 10,30 --repeats 3 --timeout 1800
 $s --engines spark-standalone --sfs 100 --repeats 1 --timeout 1800
 # A second pass of the small scale factors into its own file, to check that results reproduce.
 python3 scripts/sweep.py results/sweep_clean.jsonl --engines duckdb,polars,dask,spark --queries 1,3,9,18,21 --sfs 10,30 --repeats 3 --timeout 1800
+# The full log of the default Dask Q9 timeout at scale factor 300, which the first pass did not keep.
+python3 scripts/sweep.py results/diagnostics.jsonl --engines dask --sfs 300 --queries 9 --repeats 1 --timeout 1200

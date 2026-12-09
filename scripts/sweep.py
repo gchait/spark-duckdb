@@ -1,7 +1,8 @@
 """Run bench/run.py in a fresh resource-limited container per (engine, scale factor, query, repeat) and append one
 JSON line per run to a results file. A container the kernel OOM-kills, or one that outlives the timeout, is recorded
-as such instead of a timing. The results file is the checkpoint: a combination that already has its repeats, or a
-failure, is skipped, and SIGTERM or Ctrl-C removes the running container and exits without recording that run.
+as such instead of a timing, and its full log goes to data/logs/. The results file is the checkpoint: a combination
+that already has its repeats, or a failure, is skipped, and SIGTERM or Ctrl-C removes the running container and exits
+without recording that run.
 
 usage: sweep.py OUT.jsonl --engines duckdb,polars --sfs 10,30 --queries 1,3 [--repeats 3] [--cpus 0-7] [--mem 14g]
                 [--spark-driver-memory 10g] [--timeout 1800] [--profile tuned]
@@ -20,6 +21,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 SPILL = DATA / "spill"
+LOGS = DATA / "logs"
+# how an engine got into trouble: Dask's nanny restarting or pausing workers, retries giving up, the JVM running out
+LOG_EVENTS = ["exceeded 95% memory budget", "Restarting worker", "Worker is at", "paused", "KilledWorker",
+              "CommClosedError", "OutOfMemoryError", "Unable to acquire", "No space left on device",
+              "Out of Memory Error"]
 
 
 def run_one(args, engine, sf, query):
@@ -72,6 +78,9 @@ def run_one(args, engine, sf, query):
         result["status"] = f"exit_{state.get('ExitCode')}"
     if result["status"] != "ok":
         result["stderr_tail"] = err[-1500:]
+        LOGS.mkdir(exist_ok=True)
+        (LOGS / f"{name}-{started}.log").write_text(err)
+        result["log_events"] = {k: err.count(k) for k in LOG_EVENTS if k in err}
     shutil.rmtree(SPILL, ignore_errors=True)
     return result
 
