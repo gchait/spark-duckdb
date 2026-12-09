@@ -23,3 +23,5 @@ python3 scripts/sweep.py results/sweep.jsonl --engines duckdb,polars --queries 1
 python3 scripts/sweep.py results/sweep.jsonl --engines duckdb,polars --queries 1,3,9,18,21 --sfs 100 --repeats 3 --timeout 1800 --profile tuned
 # Alternate the close comparisons (Spark tuning, Spark standalone, DuckDB tuning) so slow spells hit them alike.
 scripts/ab.sh
+# The scratch disk itself, to tell disk-bound shuffles from slow engines.
+scripts/disk.sh
