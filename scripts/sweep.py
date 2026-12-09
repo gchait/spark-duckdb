@@ -34,8 +34,9 @@ def run_one(args, engine, sf, query):
     shutil.rmtree(SPILL, ignore_errors=True)
     SPILL.mkdir()
     cmd = [
-        "docker", "run", "--name", name, "--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp", "--cpuset-cpus", args.cpus, "--memory", args.mem,
-        "--memory-swap", args.mem, "-e", f"SPARK_DRIVER_MEMORY={args.spark_driver_memory}", "-e", f"PROFILE={args.profile}",
+        "docker", "run", "--name", name, "--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp",
+        "--cpuset-cpus", args.cpus, "--memory", args.mem, "--memory-swap", args.mem,
+        "-e", f"SPARK_DRIVER_MEMORY={args.spark_driver_memory}", "-e", f"PROFILE={args.profile}",
         "-v", f"{DATA}:/data:ro", "-v", f"{SPILL}:/spill", "-v", f"{ROOT / 'bench'}:/bench:ro",
         "-v", f"{DATA / 'polars-benchmark'}:/queries/polars-benchmark:ro",
         "-v", f"{DATA / 'coiled-benchmarks'}:/queries/coiled-benchmarks:ro",

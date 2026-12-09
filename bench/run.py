@@ -92,8 +92,8 @@ def dask_query():
     import dask.dataframe as dd
     import dask_queries
 
-    # Dask otherwise makes one partition per file, which ran its workers out of memory in testing; 64 MiB blocks split each
-    # lineitem file in four.
+    # Dask otherwise makes one partition per file, which ran its workers out of memory in testing; 64 MiB blocks
+    # split each lineitem file in four.
     original = dd.read_parquet
     dd.read_parquet = lambda path, **kwargs: original(path, blocksize="64MiB", **kwargs)
 
