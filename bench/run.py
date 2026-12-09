@@ -43,12 +43,21 @@ def spill_bytes():
 
 
 def sample():
+    start, last = time.monotonic(), 0.0
     while not done.is_set():
         for line in open("/sys/fs/cgroup/memory.stat"):
             if line.startswith("anon "):
-                peak["anon"] = max(peak["anon"], int(line.split()[1]))
+                anon = int(line.split()[1])
+                peak["anon"] = max(peak["anon"], anon)
                 break
-        peak["spill"] = max(peak["spill"], spill_bytes())
+        spill = spill_bytes()
+        peak["spill"] = max(peak["spill"], spill)
+        # a progress line every 30 s, so the log of a run that times out shows whether it was still working
+        if time.monotonic() - last >= 30:
+            last = time.monotonic()
+            cpu = next(int(l.split()[1]) for l in open("/sys/fs/cgroup/cpu.stat") if l.startswith("usage_usec"))
+            print(f"PROGRESS {last - start:.0f}s cpu={cpu / 1e6:.0f}s anon={anon / 2**30:.2f}GB "
+                  f"scratch={spill / 2**30:.2f}GB", file=sys.stderr, flush=True)
         done.wait(0.25)
 
 
