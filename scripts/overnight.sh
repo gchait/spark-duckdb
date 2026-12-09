@@ -18,3 +18,6 @@ python3 scripts/sweep.py results/sweep_clean.jsonl --engines duckdb,polars,dask,
 # Full logs of the default Dask Q9 and Q18 timeouts at scale factor 300, which the first pass did not keep.
 python3 scripts/sweep.py results/diagnostics.jsonl --engines dask --sfs 300 --queries 9 --repeats 1 --timeout 1200
 python3 scripts/sweep.py results/diagnostics.jsonl --engines dask --sfs 300 --queries 18 --repeats 1 --timeout 1200
+# DuckDB and Polars finish scale factor 100 in seconds, where one run is too noisy to compare default with tuned.
+python3 scripts/sweep.py results/sweep.jsonl --engines duckdb,polars --queries 1,3,9,18,21 --sfs 100 --repeats 3 --timeout 1800
+python3 scripts/sweep.py results/sweep.jsonl --engines duckdb,polars --queries 1,3,9,18,21 --sfs 100 --repeats 3 --timeout 1800 --profile tuned
