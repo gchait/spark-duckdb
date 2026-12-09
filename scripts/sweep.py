@@ -67,7 +67,8 @@ def run_one(args, engine, sf, query):
     state = json.loads(inspect.stdout)
     subprocess.run(["docker", "rm", "-f", name], capture_output=True)
     line = next((l for l in out.splitlines() if l.startswith("RESULT ")), None)
-    result = json.loads(line[7:]) if line else {"engine": engine, "sf": str(sf), "query": query}
+    result = (json.loads(line[7:]) if line
+              else {"engine": engine, "sf": str(sf), "query": query, "profile": args.profile})
     result["wall_s"] = wall
     result["started"] = started
     result["host_load_before"] = round(load, 2)
