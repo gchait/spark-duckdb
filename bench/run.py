@@ -106,9 +106,12 @@ def dask_query():
     original = dd.read_parquet
     dd.read_parquet = lambda path, **kwargs: original(path, blocksize="64MiB", **kwargs)
 
-    workers, threads = (1, CPUS) if TUNED else (CPUS // 2, 2)
-    cluster = LocalCluster(n_workers=workers, threads_per_worker=threads, local_directory=SPILL)
-    client = Client(cluster)
+    if ENGINE == "dask-cluster":
+        # workers on other machines, started by scripts/cluster_run.py
+        client = Client(os.environ["DASK_SCHEDULER"])
+    else:
+        workers, threads = (1, CPUS) if TUNED else (CPUS // 2, 2)
+        client = Client(LocalCluster(n_workers=workers, threads_per_worker=threads, local_directory=SPILL))
     df = getattr(dask_queries, f"query_{QUERY:02d}")(f"{DATA}/", None, int(SF))
     return lambda: len(df.compute())
 
@@ -154,6 +157,15 @@ def spark_query():
             .config("spark.executor.memory", "4g")
             .config("spark.executor.cores", str(CPUS // 2))
         )
+    elif ENGINE == "spark-cluster":
+        # executors on other machines, started by scripts/cluster_run.py; the driver only plans and collects
+        spark = (
+            SparkSession.builder.master(os.environ["SPARK_MASTER"])
+            .config("spark.driver.host", os.environ["DRIVER_HOST"])
+            .config("spark.driver.memory", os.environ["SPARK_DRIVER_MEMORY"])
+            .config("spark.executor.memory", os.environ["SPARK_EXECUTOR_MEMORY"])
+            .config("spark.executor.cores", os.environ["SPARK_EXECUTOR_CORES"])
+        )
     else:
         spark = SparkSession.builder.master(f"local[{CPUS}]").config(
             "spark.driver.memory", os.environ["SPARK_DRIVER_MEMORY"])
@@ -186,7 +198,8 @@ def main():
     t0 = time.monotonic()
     try:
         execute = {"duckdb": duckdb_query, "polars": polars_query, "dask": dask_query, "spark": spark_query,
-                   "spark-standalone": spark_query}[ENGINE]()
+                   "spark-standalone": spark_query, "spark-cluster": spark_query,
+                   "dask-cluster": dask_query}[ENGINE]()
         result["setup_s"] = round(time.monotonic() - t0, 2)
         t1 = time.monotonic()
         result["rows"] = execute()

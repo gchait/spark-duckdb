@@ -1,0 +1,10 @@
+== sequential write, 1 job, 1 MiB, 8 GiB, end fsync
+  WRITE: bw=1508MiB/s (1581MB/s), 1508MiB/s-1508MiB/s (1581MB/s-1581MB/s), io=8192MiB (8590MB), run=5432-5432msec
+== sequential write, 8 jobs, 1 MiB, 2 GiB each, end fsync
+  WRITE: bw=4326MiB/s (4537MB/s), 4326MiB/s-4326MiB/s (4537MB/s-4537MB/s), io=16.0GiB (17.2GB), run=3787-3787msec
+== random write, 4 jobs, 64 KiB, 2 GiB each, end fsync
+  WRITE: bw=3483MiB/s (3652MB/s), 3483MiB/s-3483MiB/s (3652MB/s-3652MB/s), io=8192MiB (8590MB), run=2352-2352msec
+== sequential read, 1 job, 1 MiB, 8 GiB, direct
+   READ: bw=3309MiB/s (3469MB/s), 3309MiB/s-3309MiB/s (3469MB/s-3469MB/s), io=8192MiB (8590MB), run=2476-2476msec
+== 60 GiB direct write, per-second log
+  WRITE: bw=5390MiB/s (5652MB/s), 5390MiB/s-5390MiB/s (5652MB/s-5652MB/s), io=60.0GiB (64.4GB), run=11398-11398msec
