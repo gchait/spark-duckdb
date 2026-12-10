@@ -78,10 +78,10 @@ The Hetzner results are the reference: one server with a recorded CPU and a disk
 of each query up to scale factor 100, within 12% of each other. The desktop results (`results/sweep*.jsonl`,
 `results/ab.jsonl`) carry the caveats below.
 
-- The desktop's scratch disk is a consumer NVMe drive Corsair lists as 3D QLC. Writing 60 GiB, it ran at 1.1 to 2.0 GiB/s for
-  the first 4.8 GiB and at 16 to 149 MiB/s after that, 86 MiB/s on average (`results/disk_cliff_bw.log`). Spark and
-  Dask shuffle tens of GB through it at that rate; DuckDB and Polars barely spill, so it weighs far more on the first
-  two.
+- The desktop's scratch disk is a consumer NVMe drive Corsair lists as 3D QLC. Writing 60 GiB, it ran at 1.1 to 2.0
+  GiB/s for the first 4.8 GiB and at 16 to 149 MiB/s after that, 86 MiB/s on average (`results/disk_cliff_bw.log`).
+  Spark and Dask shuffle tens of GB through it at that rate; DuckDB and Polars barely spill, so it weighs far more on
+  the first two.
 - Absolute times drift with the drive's state over a day, so comparisons are between runs close together in time.
   Variants that differ by tens of percent (Spark tuning, Spark standalone, DuckDB tuning) are compared only from the
   alternating runs in `results/ab.jsonl`; the sequential tuned pass ran hours after the default one.
