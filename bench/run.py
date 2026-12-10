@@ -112,7 +112,9 @@ def dask_query():
         client = Client(os.environ["DASK_SCHEDULER"])
     else:
         workers, threads = (1, CPUS) if TUNED else (CPUS // 2, 2)
-        client = Client(LocalCluster(n_workers=workers, threads_per_worker=threads, local_directory=SPILL))
+        # DASK_MEMORY_LIMIT matches each worker's budget to a cluster's; the default splits the container's limit evenly
+        client = Client(LocalCluster(n_workers=workers, threads_per_worker=threads, local_directory=SPILL,
+                                     memory_limit=os.environ.get("DASK_MEMORY_LIMIT", "auto")))
     df = getattr(dask_queries, f"query_{QUERY:02d}")(f"{DATA}/", None, int(SF))
     return lambda: len(df.compute())
 

@@ -5,7 +5,7 @@ that already has its repeats, or a failure, is skipped, and SIGTERM or Ctrl-C re
 without recording that run.
 
 usage: sweep.py OUT.jsonl --engines duckdb,polars --sfs 10,30 --queries 1,3 [--repeats 3] [--cpus 0-7] [--mem 14g]
-                [--spark-driver-memory 10g] [--timeout 1800] [--profile tuned]
+                [--spark-driver-memory 10g] [--timeout 1800] [--dask-memory-limit 5.5GB] [--profile tuned]
 """
 
 import argparse
@@ -37,6 +37,7 @@ def run_one(args, engine, sf, query):
         "docker", "run", "--name", name, "--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp",
         "--cpuset-cpus", args.cpus, "--memory", args.mem, "--memory-swap", args.mem,
         "-e", f"SPARK_DRIVER_MEMORY={args.spark_driver_memory}", "-e", f"PROFILE={args.profile}",
+        *(["-e", f"DASK_MEMORY_LIMIT={args.dask_memory_limit}"] if args.dask_memory_limit else []),
         "-v", f"{DATA}:/data:ro", "-v", f"{SPILL}:/spill", "-v", f"{ROOT / 'bench'}:/bench:ro",
         "-v", f"{DATA / 'polars-benchmark'}:/queries/polars-benchmark:ro",
         "-v", f"{DATA / 'coiled-benchmarks'}:/queries/coiled-benchmarks:ro",
@@ -98,6 +99,7 @@ def main():
     p.add_argument("--mem", default="14g")
     p.add_argument("--spark-driver-memory", default="10g")
     p.add_argument("--timeout", type=int, default=1800)
+    p.add_argument("--dask-memory-limit", help="each Dask worker's memory limit, such as 5.5GB")
     p.add_argument("--profile", choices=["default", "tuned"], default="default")
     args = p.parse_args()
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt))

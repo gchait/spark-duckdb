@@ -6,7 +6,7 @@ repository, with a byte-identical copy of the data.
 
 usage: cluster_run.py OUT.jsonl --engine spark-cluster|dask-cluster --sfs 100 --queries 1,3 --nodes PUB=PRIV,...
                       [--cores 2] [--worker-mem 6g] [--executor-mem 4g] [--dask-mem 5.5GB] [--driver-mem 768m]
-                      [--timeout 1800]
+                      [--timeout 1800] [--repeats 3]
 """
 
 import argparse
@@ -110,20 +110,28 @@ def main():
     p.add_argument("--dask-mem", default="5.5GB")
     p.add_argument("--driver-mem", default="768m")
     p.add_argument("--timeout", type=int, default=1800)
+    p.add_argument("--repeats", type=int, default=1)
     args = p.parse_args()
     nodes = [tuple(n.split("=")) for n in args.nodes.split(",")]
-    done = set()
+    done = {}
     if Path(args.out).exists():
-        done = {(r["engine"], str(r["sf"]), r["query"]) for r in map(json.loads, open(args.out))}
+        for r in map(json.loads, open(args.out)):
+            key = (r["engine"], str(r["sf"]), r["query"])
+            ok, failed = done.get(key, (0, False))
+            done[key] = (ok + (r["status"] == "ok"), failed or r["status"] != "ok")
     with open(args.out, "a") as f:
-        for sf in args.sfs.split(","):
-            for query in map(int, args.queries.split(",")):
-                if (args.engine, sf, query) in done:
-                    continue
-                r = run_one(args, nodes, sf, query)
-                f.write(json.dumps(r) + "\n")
-                f.flush()
-                print(r["engine"], r["sf"], r["query"], r["status"], r.get("query_s"), r["wall_s"], flush=True)
+        # one pass over every query per repeat, so a slow stretch of time spreads over all of them
+        for _ in range(args.repeats):
+            for sf in args.sfs.split(","):
+                for query in map(int, args.queries.split(",")):
+                    ok, failed = done.get((args.engine, sf, query), (0, False))
+                    if failed or ok >= args.repeats:
+                        continue
+                    r = run_one(args, nodes, sf, query)
+                    done[(args.engine, sf, query)] = (ok + (r["status"] == "ok"), r["status"] != "ok")
+                    f.write(json.dumps(r) + "\n")
+                    f.flush()
+                    print(r["engine"], r["sf"], r["query"], r["status"], r.get("query_s"), r["wall_s"], flush=True)
 
 
 if __name__ == "__main__":
