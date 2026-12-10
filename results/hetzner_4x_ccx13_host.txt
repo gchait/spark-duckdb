@@ -1,0 +1,40 @@
+data identical on 4 servers
+host sdb-c1
+CPU(s):                                  2
+Model name:                              AMD EPYC-Milan Processor
+Thread(s) per core:                      2
+L3 cache:                                32 MiB (1 instance)
+               total        used        free      shared  buff/cache   available
+Mem:            7753         483         183           0        7379        7270
+  WRITE: bw=3104MiB/s (3255MB/s), 3104MiB/s-3104MiB/s (3255MB/s-3255MB/s), io=8192MiB (8590MB), run=2639-2639msec
+   READ: bw=3870MiB/s (4058MB/s), 3870MiB/s-3870MiB/s (4058MB/s-4058MB/s), io=8192MiB (8590MB), run=2117-2117msec
+host sdb-c2
+CPU(s):                                  2
+Model name:                              AMD EPYC-Milan Processor
+Thread(s) per core:                      2
+L3 cache:                                32 MiB (1 instance)
+               total        used        free      shared  buff/cache   available
+Mem:            7753         480         192           0        7370        7272
+  WRITE: bw=6671MiB/s (6995MB/s), 6671MiB/s-6671MiB/s (6995MB/s-6995MB/s), io=8192MiB (8590MB), run=1228-1228msec
+   READ: bw=9823MiB/s (10.3GB/s), 9823MiB/s-9823MiB/s (10.3GB/s-10.3GB/s), io=8192MiB (8590MB), run=834-834msec
+host sdb-c3
+CPU(s):                                  2
+Model name:                              AMD EPYC-Milan Processor
+Thread(s) per core:                      2
+L3 cache:                                32 MiB (1 instance)
+               total        used        free      shared  buff/cache   available
+Mem:            7753         501         235           0        7309        7252
+  WRITE: bw=6037MiB/s (6330MB/s), 6037MiB/s-6037MiB/s (6330MB/s-6330MB/s), io=8192MiB (8590MB), run=1357-1357msec
+   READ: bw=12.4GiB/s (13.3GB/s), 12.4GiB/s-12.4GiB/s (13.3GB/s-13.3GB/s), io=8192MiB (8590MB), run=644-644msec
+host sdb-c4
+CPU(s):                                  2
+Model name:                              AMD EPYC-Milan Processor
+Thread(s) per core:                      2
+L3 cache:                                32 MiB (1 instance)
+               total        used        free      shared  buff/cache   available
+Mem:            7753         477         247           0        7319        7276
+  WRITE: bw=6136MiB/s (6434MB/s), 6136MiB/s-6136MiB/s (6434MB/s-6434MB/s), io=8192MiB (8590MB), run=1335-1335msec
+   READ: bw=13.4GiB/s (14.4GB/s), 13.4GiB/s-13.4GiB/s (14.4GB/s-14.4GB/s), io=8192MiB (8590MB), run=596-596msec
+iperf3 to 10.77.0.3: [  5]   0.00-10.00  sec  10.3 GBytes  8.88 Gbits/sec                  receiver
+iperf3 to 10.77.0.4: [  5]   0.00-10.00  sec  10.0 GBytes  8.62 Gbits/sec                  receiver
+iperf3 to 10.77.0.5: [  5]   0.00-10.00  sec  10.3 GBytes  8.87 Gbits/sec                  receiver

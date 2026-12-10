@@ -17,11 +17,13 @@ Research and measurements behind the guyc.at post on Spark, DuckDB, Polars and D
 
 ## Recreating the data
 
-`data/` is gitignored. With a venv holding `tpchgen-cli`, `duckdb` and `pyarrow` at the versions in the Dockerfile:
+`data/` is gitignored. With a venv in `.venv` holding tpchgen-cli 4.0.0, and `duckdb` and `pyarrow` at the versions in
+the Dockerfile:
 
 ```sh
-for sf in 1 10 30 100 300; do tpchgen-cli parquet -s $sf --parts $((sf * 2)) -o data/sf$sf; done
-for sf in 1 10 30 100 300; do python scripts/relax.py $sf; done
+tpchgen-cli parquet -s 1 --parts 2 -o data/sf1      # exact-decimal reference for bench/check_answers.py
+python scripts/relax.py 1
+scripts/generate.sh 10 30 100 300                    # converted copies only
 git clone https://github.com/pola-rs/polars-benchmark data/polars-benchmark    # a252141
 git clone https://github.com/coiled/benchmarks data/coiled-benchmarks          # b32dbf8
 docker build -t sdbench docker
@@ -30,7 +32,7 @@ docker build -t sdbench docker
 ## Method
 
 Each run is a fresh container limited to 8 CPU threads (`--cpuset-cpus 0-7`, four cores with their hyperthreads) and
-14 GB of memory with no swap. That is 1.75 GB per thread, near cloud compute-optimized machines and below
+14 GiB of memory with no swap. That is 1.75 GiB per thread, near cloud compute-optimized machines and below
 general-purpose ones (4 GB per vCPU), which weighs more on the JVM and Dask than on DuckDB and Polars.
 
 - **Queries:** Q1 (scan and aggregate), Q3 (join), Q9 (six-table join), Q18 (large group-by) and Q21 (lineitem joined
@@ -39,12 +41,12 @@ general-purpose ones (4 GB per vCPU), which weighs more on the JVM and Dask than
   Coiled's Dask queries need and the one Coiled's comparison gave all four engines. At scale factor 1, all five
   queries on all four engines match DuckDB's answers on the exact-decimal data.
 - **Defaults, plus what is needed to run:** DuckDB's threads are set to the container's CPUs (it counts the host's),
-  Spark's driver memory to 10 GB (it ignores the container limit and defaults to 1 GB), Dask reads in 64 MiB blocks
+  Spark's driver memory to 10 GiB (it ignores the container limit and defaults to 1 GiB), Dask reads in 64 MiB blocks
   (one partition per file ran its workers out of memory), and every engine's scratch directory is `/spill`.
 - **Tuned profile:** DuckDB `preserve_insertion_order = false`; Polars' spill disk budget raised from 64 GB; Spark
   shuffle partitions grown with the scale factor. Dask's tuned run is an alternative layout, one worker with all 8
   threads instead of four with two, so a single worker gets the whole memory budget.
-- **Spark standalone:** a master and two 4-core executors inside the same container limits, with the same 10 GB of
+- **Spark standalone:** a master and two 4-core executors inside the same container limits, with the same 10 GiB of
   heap as local mode, to measure what clustering costs when it adds no hardware.
 - **Measured:** query time (startup excluded; total wall time recorded too), peak anonymous memory of the container
   (page cache excluded) and peak size of the scratch directory. Scratch use includes Spark's and Dask's normal shuffle
@@ -52,20 +54,30 @@ general-purpose ones (4 GB per vCPU), which weighs more on the JVM and Dask than
 
 ## Hetzner runs
 
-- **One server:** a CCX33 (8 dedicated vCPUs, 32 GB, local NVMe) runs `scripts/hetzner_single.sh`. That covers the
-  answer check, the local limits at scale factors 100 and 300 on a disk without a write cliff
-  (`results/hetzner_ccx33_disk.txt`), and the whole server at scale factor 100 as the single-node side of the cluster
-  comparison.
-- **Small cluster:** four CCX13s (2 dedicated vCPUs, 8 GB each, same total cores and memory as the CCX33) on one
-  private network run `scripts/cluster_run.py`. Every server holds a byte-identical copy of the data, copied from
-  the first: the driver plans from file footers it reads locally, and a copy generated separately lays out row groups
-  differently. The first server also runs the Spark master or Dask scheduler and the driver.
+Servers come from `keys/cloud-init.yaml` (gitignored, with the SSH key) and are set up with
+`scripts/hetzner_setup.sh IP [SF ...]`, which copies the code, builds the image and generates data with
+`scripts/generate.sh`. `scripts/host_info.sh` records each server's CPU model, memory and disk speed in `results/`.
+
+- **One CCX33** (8 dedicated vCPUs, 32 GB, local NVMe) runs `scripts/hetzner_ccx33.sh`, every engine with the whole
+  server and Spark and Dask with exactly the cluster's worker memory, then `scripts/hetzner_ccx33_sizes.sh`, the local
+  limits from scale factor 10 to 300 on a disk without a write cliff. A first CCX33 ran `scripts/hetzner_single.sh`:
+  the answer check, the same limits at 100 and 300 once each, and a 60 GiB write with no cliff
+  (`results/hetzner_ccx33_disk.txt`).
+- **Four CCX13s** (2 dedicated vCPUs, 8 GB each, the same total cores and memory) on one private network run
+  `scripts/cluster_run.py`, after `scripts/cluster_prepare.sh` copies the first server's data to the others, checks
+  the copies are byte-identical and records each server's hardware and network throughput. The driver plans from
+  file footers it reads locally, and a copy generated separately lays out row groups differently. The first server
+  also runs the Spark master or Dask scheduler and the driver.
 - `scripts/relax.py --delete-source` removes each original file once it is converted, so a scale factor fits on a
   disk smaller than both copies together.
 
 ## Caveats
 
-- The scratch disk is a consumer NVMe drive Corsair lists as 3D QLC. Writing 60 GiB, it ran at 1.1 to 2.0 GiB/s for
+The Hetzner results are the reference: one server with a recorded CPU and a disk without a write cliff, three runs
+of each query up to scale factor 100, within 12% of each other. The desktop results (`results/sweep*.jsonl`,
+`results/ab.jsonl`) carry the caveats below.
+
+- The desktop's scratch disk is a consumer NVMe drive Corsair lists as 3D QLC. Writing 60 GiB, it ran at 1.1 to 2.0 GiB/s for
   the first 4.8 GiB and at 16 to 149 MiB/s after that, 86 MiB/s on average (`results/disk_cliff_bw.log`). Spark and
   Dask shuffle tens of GB through it at that rate; DuckDB and Polars barely spill, so it weighs far more on the first
   two.

@@ -1,0 +1,9 @@
+host sdb-w1
+CPU(s):                                  8
+Model name:                              AMD EPYC-Milan Processor
+Thread(s) per core:                      2
+L3 cache:                                32 MiB (1 instance)
+               total        used        free      shared  buff/cache   available
+Mem:           31342         806        1106           0       29883       30536
+  WRITE: bw=3649MiB/s (3826MB/s), 3649MiB/s-3649MiB/s (3826MB/s-3826MB/s), io=8192MiB (8590MB), run=2245-2245msec
+   READ: bw=5476MiB/s (5742MB/s), 5476MiB/s-5476MiB/s (5742MB/s-5742MB/s), io=8192MiB (8590MB), run=1496-1496msec

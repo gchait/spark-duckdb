@@ -11,12 +11,15 @@ usage: cluster_run.py OUT.jsonl --engine spark-cluster|dask-cluster --sfs 100 --
 
 import argparse
 import json
+import os
 import subprocess
 import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-KEY = ROOT / "keys" / "id_ed25519"
+# run from this repository by default; on the first server, CLUSTER_KEY and CLUSTER_KNOWN_HOSTS point at its own key
+KEY = os.environ.get("CLUSTER_KEY", str(ROOT / "keys" / "id_ed25519"))
+KNOWN_HOSTS = os.environ.get("CLUSTER_KNOWN_HOSTS", str(ROOT / "keys" / "known_hosts"))
 SPARK_CLASS = "/usr/local/lib/python3.13/site-packages/pyspark/bin/spark-class"
 MOUNTS = ("-v /root/sd/data:/data:ro -v /root/sd/data/spill:/spill -v /root/sd/bench:/bench:ro "
           "-v /root/sd/data/polars-benchmark:/queries/polars-benchmark:ro "
@@ -24,7 +27,7 @@ MOUNTS = ("-v /root/sd/data:/data:ro -v /root/sd/data/spill:/spill -v /root/sd/b
 
 
 def ssh(host, command, timeout=120):
-    return subprocess.run(["ssh", "-i", str(KEY), "-o", f"UserKnownHostsFile={ROOT / 'keys' / 'known_hosts'}",
+    return subprocess.run(["ssh", "-i", KEY, "-o", f"UserKnownHostsFile={KNOWN_HOSTS}",
                            "-o", "StrictHostKeyChecking=accept-new", f"root@{host}", command],
                           capture_output=True, text=True, timeout=timeout)
 
