@@ -1,0 +1,8 @@
+== sequential write, 1 job, 1 MiB blocks, 8 GiB
+  WRITE: bw=213MiB/s (223MB/s), 213MiB/s-213MiB/s (223MB/s-223MB/s), io=8192MiB (8590MB), run=38501-38501msec
+== sequential write, 8 jobs, 1 MiB blocks, 2 GiB each
+  WRITE: bw=96.0MiB/s (101MB/s), 96.0MiB/s-96.0MiB/s (101MB/s-101MB/s), io=16.0GiB (17.2GB), run=170669-170669msec
+== random write, 4 jobs, 64 KiB blocks, 2 GiB each
+  WRITE: bw=50.9MiB/s (53.3MB/s), 50.9MiB/s-50.9MiB/s (53.3MB/s-53.3MB/s), io=8192MiB (8590MB), run=161097-161097msec
+== sequential read, 1 job, 1 MiB blocks, 8 GiB (direct)
+   READ: bw=368MiB/s (386MB/s), 368MiB/s-368MiB/s (386MB/s-386MB/s), io=8192MiB (8590MB), run=22267-22267msec
