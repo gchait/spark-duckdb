@@ -57,8 +57,9 @@ general-purpose ones (4 GB per vCPU), which weighs more on the JVM and Dask than
   (`results/hetzner_ccx33_disk.txt`), and the whole server at scale factor 100 as the single-node side of the cluster
   comparison.
 - **Small cluster:** four CCX13s (2 dedicated vCPUs, 8 GB each, same total cores and memory as the CCX33) on one
-  private network run `scripts/cluster_run.py`. Each server generates its own copy of the data; the first server
-  also runs the Spark master or Dask scheduler and the driver.
+  private network run `scripts/cluster_run.py`. Every server holds a byte-identical copy of the data, copied from
+  the first: the driver plans from file footers it reads locally, and a copy generated separately lays out row groups
+  differently. The first server also runs the Spark master or Dask scheduler and the driver.
 - `scripts/relax.py --delete-source` removes each original file once it is converted, so a scale factor fits on a
   disk smaller than both copies together.
 

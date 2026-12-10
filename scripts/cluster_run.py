@@ -2,7 +2,7 @@
 per run to a results file. For every query it starts fresh daemons over the private network (the master or scheduler
 and one worker on the first server, one worker on each other server), runs bench/run.py as the driver on the first
 server, then removes the daemons and every server's scratch directory. Each server holds /root/sd as copied from this
-repository, with the same data generated locally.
+repository, with a byte-identical copy of the data.
 
 usage: cluster_run.py OUT.jsonl --engine spark-cluster|dask-cluster --sfs 100 --queries 1,3 --nodes PUB=PRIV,...
                       [--cores 2] [--worker-mem 6g] [--executor-mem 4g] [--dask-mem 5.5GB] [--driver-mem 768m]
