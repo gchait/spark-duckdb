@@ -11,6 +11,9 @@ Research and measurements behind the guyc.at post on Spark, DuckDB, Polars and D
   is the queue, and `scripts/bench.sh start|stop|status` runs it in the background. Stopping loses only the query in
   flight; starting again skips what the results file already has.
 - `scripts/relax.py` writes the converted copy every engine reads, and `scripts/sizes.py` writes `results/sizes.txt`.
+- `scripts/ab.sh` alternates close variants run by run into `results/ab.jsonl`, and `scripts/disk.sh` measures the
+  scratch disk with fio into `results/disk.txt`. A failed run's full log, with a progress line every 30 seconds
+  (CPU time, memory, scratch size), goes to `data/logs/`.
 
 ## Recreating the data
 
@@ -49,8 +52,13 @@ general-purpose ones (4 GB per vCPU), which weighs more on the JVM and Dask than
 
 ## Caveats
 
-- Absolute times come from a WSL2 virtual machine; spill goes through its virtual disk, which is slower than bare
-  NVMe and weighs on the engines that spill most.
+- The scratch disk is a consumer NVMe drive Corsair lists as 3D QLC. Writing 60 GiB, it ran at 1.1 to 2.0 GiB/s for
+  the first 4.8 GiB and at 16 to 149 MiB/s after that, 86 MiB/s on average (`results/disk_cliff_bw.log`). Spark and
+  Dask shuffle tens of GB through it at that rate; DuckDB and Polars barely spill, so it weighs far more on the first
+  two.
+- Absolute times drift with the drive's state over a day, so comparisons are between runs close together in time.
+  Variants that differ by tens of percent (Spark tuning, Spark standalone, DuckDB tuning) are compared only from the
+  alternating runs in `results/ab.jsonl`; the sequential tuned pass ran hours after the default one.
 - Scale factors 10 and 30 report the median of three runs, five for Dask, whose times vary more between runs; 100
   and 300 run once, with a 30- and 20-minute cap.
 - This workload is derived from the TPC-H Benchmark and is not comparable to published TPC-H Benchmark results, as
