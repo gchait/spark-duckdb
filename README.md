@@ -40,8 +40,8 @@ general-purpose ones (4 GB per vCPU), which weighs more on the JVM and Dask than
 - **Data:** every engine reads the same copy, with dates as `timestamp_s` and decimals as `double`: the schema
   Coiled's Dask queries need and the one Coiled's comparison gave all four engines. At scale factor 1, all five
   queries on all four engines match DuckDB's answers on the exact-decimal data.
-- **Defaults, plus what is needed to run:** DuckDB's threads are set to the container's CPUs (it reads a CPU quota but not a CPU set),
-  Spark's driver memory to 10 GiB (it ignores the container limit and defaults to 1 GiB), Dask reads in 64 MiB blocks
+- **Defaults, plus what is needed to run:** DuckDB's threads are set to the container's CPUs (it reads a CPU quota
+  but not a CPU set), Spark's driver memory to 10 GiB (it ignores the container limit and defaults to 1 GiB), Dask reads in 64 MiB blocks
   (one partition per file ran its workers out of memory), and every engine's scratch directory is `/spill`.
 - **Tuned profile:** DuckDB `preserve_insertion_order = false`; Polars' spill disk budget raised from 64 GB; Spark
   shuffle partitions grown with the scale factor. Dask's tuned run is an alternative layout, one worker with all 8
