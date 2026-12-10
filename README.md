@@ -50,6 +50,18 @@ general-purpose ones (4 GB per vCPU), which weighs more on the JVM and Dask than
   (page cache excluded) and peak size of the scratch directory. Scratch use includes Spark's and Dask's normal shuffle
   files, so it is not only memory-pressure spill.
 
+## Hetzner runs
+
+- **One server:** a CCX33 (8 dedicated vCPUs, 32 GB, local NVMe) runs `scripts/hetzner_single.sh`. That covers the
+  answer check, the local limits at scale factors 100 and 300 on a disk without a write cliff
+  (`results/hetzner_ccx33_disk.txt`), and the whole server at scale factor 100 as the single-node side of the cluster
+  comparison.
+- **Small cluster:** four CCX13s (2 dedicated vCPUs, 8 GB each, same total cores and memory as the CCX33) on one
+  private network run `scripts/cluster_run.py`. Each server generates its own copy of the data; the first server
+  also runs the Spark master or Dask scheduler and the driver.
+- `scripts/relax.py --delete-source` removes each original file once it is converted, so a scale factor fits on a
+  disk smaller than both copies together.
+
 ## Caveats
 
 - The scratch disk is a consumer NVMe drive Corsair lists as 3D QLC. Writing 60 GiB, it ran at 1.1 to 2.0 GiB/s for

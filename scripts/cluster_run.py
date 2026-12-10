@@ -5,7 +5,8 @@ server, then removes the daemons and every server's scratch directory. Each serv
 repository, with the same data generated locally.
 
 usage: cluster_run.py OUT.jsonl --engine spark-cluster|dask-cluster --sfs 100 --queries 1,3 --nodes PUB=PRIV,...
-                      [--cores 2] [--worker-mem 5g] [--executor-mem 3g] [--driver-mem 768m] [--timeout 1800]
+                      [--cores 2] [--worker-mem 6g] [--executor-mem 4g] [--dask-mem 5.5GB] [--driver-mem 768m]
+                      [--timeout 1800]
 """
 
 import argparse
@@ -104,9 +105,9 @@ def main():
     p.add_argument("--queries", required=True)
     p.add_argument("--nodes", required=True, help="comma-separated PUBLIC=PRIVATE addresses, the first is the head")
     p.add_argument("--cores", default="2")
-    p.add_argument("--worker-mem", default="5g")
-    p.add_argument("--executor-mem", default="3g")
-    p.add_argument("--dask-mem", default="4.5GB")
+    p.add_argument("--worker-mem", default="6g")
+    p.add_argument("--executor-mem", default="4g")
+    p.add_argument("--dask-mem", default="5.5GB")
     p.add_argument("--driver-mem", default="768m")
     p.add_argument("--timeout", type=int, default=1800)
     args = p.parse_args()

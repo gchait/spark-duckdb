@@ -25,7 +25,8 @@ DATA = f"/data/sf{SF}-relaxed"
 SPILL = "/spill"
 TABLES = ["customer", "lineitem", "nation", "orders", "part", "partsupp", "region", "supplier"]
 CPUS = len(os.sched_getaffinity(0))
-MEM = int(open("/sys/fs/cgroup/memory.max").read())
+MEM = open("/sys/fs/cgroup/memory.max").read().strip()
+MEM = int(MEM) if MEM.isdigit() else None
 
 peak = {"anon": 0, "spill": 0}
 done = threading.Event()
