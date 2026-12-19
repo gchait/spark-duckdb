@@ -5,7 +5,7 @@ set -e
 cd "$(dirname "$0")/.."
 VENV=${VENV:-.venv}
 for sf in "$@"; do
-    "$VENV/bin/tpchgen-cli" parquet -s "$sf" --parts $((sf * 2)) -o "data/sf$sf" >/dev/null
-    "$VENV/bin/python" scripts/relax.py "$sf" --delete-source
-    rm -rf "data/sf$sf"
+  "$VENV/bin/tpchgen-cli" parquet -s "$sf" --parts $((sf * 2)) -o "data/sf$sf" > /dev/null
+  "$VENV/bin/python" scripts/relax.py "$sf" --delete-source
+  rm -rf "data/sf$sf"
 done

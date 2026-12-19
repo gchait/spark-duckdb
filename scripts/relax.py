@@ -25,6 +25,8 @@ for f in sorted(src.glob("*/*.parquet")):
             cols.append(name)
     out = dst / f.parent.name / f.name
     out.parent.mkdir(parents=True, exist_ok=True)
-    con.execute(f"COPY (SELECT {', '.join(cols)} FROM '{f}') TO '{out}' (FORMAT parquet, COMPRESSION snappy)")
+    con.execute(
+        f"COPY (SELECT {', '.join(cols)} FROM '{f}') TO '{out}' (FORMAT parquet, COMPRESSION snappy)"
+    )
     if "--delete-source" in sys.argv:
         f.unlink()

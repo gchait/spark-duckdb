@@ -21,43 +21,78 @@ ROOT = Path(__file__).resolve().parent.parent
 KEY = os.environ.get("CLUSTER_KEY", str(ROOT / "keys" / "id_ed25519"))
 KNOWN_HOSTS = os.environ.get("CLUSTER_KNOWN_HOSTS", str(ROOT / "keys" / "known_hosts"))
 SPARK_CLASS = "/usr/local/lib/python3.13/site-packages/pyspark/bin/spark-class"
-MOUNTS = ("-v /root/sd/data:/data:ro -v /root/sd/data/spill:/spill -v /root/sd/bench:/bench:ro "
-          "-v /root/sd/data/polars-benchmark:/queries/polars-benchmark:ro "
-          "-v /root/sd/data/coiled-benchmarks:/queries/coiled-benchmarks:ro")
+MOUNTS = (
+    "-v /root/sd/data:/data:ro -v /root/sd/data/spill:/spill -v /root/sd/bench:/bench:ro "
+    "-v /root/sd/data/polars-benchmark:/queries/polars-benchmark:ro "
+    "-v /root/sd/data/coiled-benchmarks:/queries/coiled-benchmarks:ro"
+)
 
 
 def ssh(host, command, timeout=120):
-    return subprocess.run(["ssh", "-i", KEY, "-o", f"UserKnownHostsFile={KNOWN_HOSTS}",
-                           "-o", "StrictHostKeyChecking=accept-new", f"root@{host}", command],
-                          capture_output=True, text=True, timeout=timeout)
+    return subprocess.run(
+        [
+            "ssh",
+            "-i",
+            KEY,
+            "-o",
+            f"UserKnownHostsFile={KNOWN_HOSTS}",
+            "-o",
+            "StrictHostKeyChecking=accept-new",
+            f"root@{host}",
+            command,
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
 
 
 def reset(nodes):
     for pub, _ in nodes:
-        ssh(pub, "docker rm -f sd-master sd-worker sd-driver >/dev/null 2>&1; rm -rf /root/sd/data/spill; "
-                 "mkdir -p /root/sd/data/spill")
+        ssh(
+            pub,
+            "docker rm -f sd-master sd-worker sd-driver >/dev/null 2>&1; rm -rf /root/sd/data/spill; "
+            "mkdir -p /root/sd/data/spill",
+        )
 
 
 def start(args, nodes):
     (head, head_priv) = nodes[0]
     if args.engine == "spark-cluster":
-        ssh(head, f"docker run -d --name sd-master --network host -e SPARK_DAEMON_MEMORY=512m sdbench "
-                  f"{SPARK_CLASS} org.apache.spark.deploy.master.Master --host {head_priv}")
+        ssh(
+            head,
+            f"docker run -d --name sd-master --network host -e SPARK_DAEMON_MEMORY=512m sdbench "
+            f"{SPARK_CLASS} org.apache.spark.deploy.master.Master --host {head_priv}",
+        )
         for pub, priv in nodes:
-            ssh(pub, f"docker run -d --name sd-worker --network host --memory {args.worker_mem} {MOUNTS} "
-                     f"-e SPARK_LOCAL_DIRS=/spill -e SPARK_WORKER_DIR=/tmp/work -e SPARK_DAEMON_MEMORY=512m sdbench "
-                     f"{SPARK_CLASS} org.apache.spark.deploy.worker.Worker spark://{head_priv}:7077 "
-                     f"--host {priv} --cores {args.cores} --memory {args.worker_mem}")
-        probe = (f"docker exec sd-master python -c \"import json, urllib.request; "
-                 f"print(json.load(urllib.request.urlopen('http://{head_priv}:8080/json/'))['aliveworkers'])\"")
+            ssh(
+                pub,
+                f"docker run -d --name sd-worker --network host --memory {args.worker_mem} {MOUNTS} "
+                f"-e SPARK_LOCAL_DIRS=/spill -e SPARK_WORKER_DIR=/tmp/work -e SPARK_DAEMON_MEMORY=512m sdbench "
+                f"{SPARK_CLASS} org.apache.spark.deploy.worker.Worker spark://{head_priv}:7077 "
+                f"--host {priv} --cores {args.cores} --memory {args.worker_mem}",
+            )
+        probe = (
+            f'docker exec sd-master python -c "import json, urllib.request; '
+            f"print(json.load(urllib.request.urlopen('http://{head_priv}:8080/json/'))['aliveworkers'])\""
+        )
     else:
-        ssh(head, f"docker run -d --name sd-master --network host sdbench dask scheduler --host {head_priv}")
+        ssh(
+            head,
+            f"docker run -d --name sd-master --network host sdbench dask scheduler --host {head_priv}",
+        )
         for pub, priv in nodes:
-            ssh(pub, f"docker run -d --name sd-worker --network host --memory {args.worker_mem} {MOUNTS} sdbench "
-                     f"dask worker tcp://{head_priv}:8786 --host {priv} --nworkers 1 --nthreads {args.cores} "
-                     f"--memory-limit {args.dask_mem} --local-directory /spill")
-        probe = (f"docker exec sd-master python -c \"from distributed import Client; "
-                 f"print(len(Client('tcp://{head_priv}:8786', timeout=10).scheduler_info()['workers']))\"")
+            ssh(
+                pub,
+                f"docker run -d --name sd-worker --network host --memory {args.worker_mem} {MOUNTS} sdbench "
+                f"dask worker tcp://{head_priv}:8786 --host {priv} --nworkers 1 --nthreads {args.cores} "
+                f"--memory-limit {args.dask_mem} --local-directory /spill",
+            )
+        probe = (
+            f'docker exec sd-master python -c "from distributed import Client; '
+            f"print(len(Client('tcp://{head_priv}:8786', timeout=10).scheduler_info()['workers']))\""
+        )
     for _ in range(120):
         out = ssh(head, probe).stdout.strip()
         if out.isdigit() and int(out) == len(nodes):
@@ -70,22 +105,38 @@ def run_one(args, nodes, sf, query):
     head, head_priv = nodes[0]
     reset(nodes)
     start(args, nodes)
-    env = (f"-e HOME=/tmp -e SPARK_MASTER=spark://{head_priv}:7077 -e DRIVER_HOST={head_priv} "
-           f"-e SPARK_DRIVER_MEMORY={args.driver_mem} -e SPARK_EXECUTOR_MEMORY={args.executor_mem} "
-           f"-e SPARK_EXECUTOR_CORES={args.cores} -e DASK_SCHEDULER=tcp://{head_priv}:8786")
-    cmd = (f"docker run --name sd-driver --network host {env} {MOUNTS} -w /tmp sdbench "
-           f"python /bench/run.py {args.engine} {sf} {query}")
+    env = (
+        f"-e HOME=/tmp -e SPARK_MASTER=spark://{head_priv}:7077 -e DRIVER_HOST={head_priv} "
+        f"-e SPARK_DRIVER_MEMORY={args.driver_mem} -e SPARK_EXECUTOR_MEMORY={args.executor_mem} "
+        f"-e SPARK_EXECUTOR_CORES={args.cores} -e DASK_SCHEDULER=tcp://{head_priv}:8786"
+    )
+    cmd = (
+        f"docker run --name sd-driver --network host {env} {MOUNTS} -w /tmp sdbench "
+        f"python /bench/run.py {args.engine} {sf} {query}"
+    )
     started = time.strftime("%Y-%m-%dT%H:%M:%S")
     t0 = time.monotonic()
     try:
         proc = ssh(head, cmd, timeout=args.timeout)
         out, err, timed_out = proc.stdout, proc.stderr, False
     except subprocess.TimeoutExpired as e:
-        out, err, timed_out = (e.stdout or b"").decode(), (e.stderr or b"").decode(), True
+        out, err, timed_out = (
+            (e.stdout or b"").decode(),
+            (e.stderr or b"").decode(),
+            True,
+        )
     wall = round(time.monotonic() - t0, 2)
     line = next((l for l in out.splitlines() if l.startswith("RESULT ")), None)
-    result = (json.loads(line[7:]) if line
-              else {"engine": args.engine, "sf": str(sf), "query": query, "profile": "default"})
+    result = (
+        json.loads(line[7:])
+        if line
+        else {
+            "engine": args.engine,
+            "sf": str(sf),
+            "query": query,
+            "profile": "default",
+        }
+    )
     result.update(wall_s=wall, started=started, nodes=len(nodes))
     if timed_out:
         result["status"] = "timeout"
@@ -106,7 +157,11 @@ def main():
     p.add_argument("--engine", choices=["spark-cluster", "dask-cluster"], required=True)
     p.add_argument("--sfs", required=True)
     p.add_argument("--queries", required=True)
-    p.add_argument("--nodes", required=True, help="comma-separated PUBLIC=PRIVATE addresses, the first is the head")
+    p.add_argument(
+        "--nodes",
+        required=True,
+        help="comma-separated PUBLIC=PRIVATE addresses, the first is the head",
+    )
     p.add_argument("--cores", default="2")
     p.add_argument("--worker-mem", default="6g")
     p.add_argument("--executor-mem", default="4g")
@@ -118,10 +173,11 @@ def main():
     nodes = [tuple(n.split("=")) for n in args.nodes.split(",")]
     done = {}
     if Path(args.out).exists():
-        for r in map(json.loads, open(args.out)):
-            key = (r["engine"], str(r["sf"]), r["query"])
-            ok, failed = done.get(key, (0, False))
-            done[key] = (ok + (r["status"] == "ok"), failed or r["status"] != "ok")
+        with open(args.out) as existing:
+            for r in map(json.loads, existing):
+                key = (r["engine"], str(r["sf"]), r["query"])
+                ok, failed = done.get(key, (0, False))
+                done[key] = (ok + (r["status"] == "ok"), failed or r["status"] != "ok")
     with open(args.out, "a") as f:
         # one pass over every query per repeat, so a slow stretch of time spreads over all of them
         for _ in range(args.repeats):
@@ -131,10 +187,21 @@ def main():
                     if failed or ok >= args.repeats:
                         continue
                     r = run_one(args, nodes, sf, query)
-                    done[(args.engine, sf, query)] = (ok + (r["status"] == "ok"), r["status"] != "ok")
+                    done[(args.engine, sf, query)] = (
+                        ok + (r["status"] == "ok"),
+                        r["status"] != "ok",
+                    )
                     f.write(json.dumps(r) + "\n")
                     f.flush()
-                    print(r["engine"], r["sf"], r["query"], r["status"], r.get("query_s"), r["wall_s"], flush=True)
+                    print(
+                        r["engine"],
+                        r["sf"],
+                        r["query"],
+                        r["status"],
+                        r.get("query_s"),
+                        r["wall_s"],
+                        flush=True,
+                    )
 
 
 if __name__ == "__main__":

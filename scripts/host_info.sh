@@ -8,7 +8,7 @@ lscpu | grep -E '^(Model name|CPU\(s\)|Thread\(s\) per core|L3 cache):'
 free -m | head -2
 mkdir -p data/fio
 fio --name=seqwrite --filename=data/fio/t --rw=write --bs=1M --size=8G --direct=1 --ioengine=libaio --iodepth=16 \
-    --group_reporting | grep -E '^ +WRITE:'
+  --group_reporting | grep -E '^ +WRITE:'
 fio --name=seqread --filename=data/fio/t --rw=read --bs=1M --size=8G --direct=1 --ioengine=libaio --iodepth=16 \
-    --group_reporting | grep -E '^ +READ:'
+  --group_reporting | grep -E '^ +READ:'
 rm -rf data/fio

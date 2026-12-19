@@ -20,22 +20,32 @@ def frame(engine):
     run.ENGINE = engine
     if engine == "duckdb":
         import duckdb  # noqa: F401
+
         con_query = run.duckdb_query()
         captured = con_query.__closure__
         # rerun through the same path but keep the rows
-        sql = [c.cell_contents for c in captured if isinstance(c.cell_contents, dict)][0]["sql"]
-        con = [c.cell_contents for c in captured if hasattr(c.cell_contents, "sql")][0]
+        sql = next(
+            c.cell_contents for c in captured if isinstance(c.cell_contents, dict)
+        )["sql"]
+        con = next(c.cell_contents for c in captured if hasattr(c.cell_contents, "sql"))
         return con.sql(sql).df()
     if engine == "polars":
         import polars as pl
+
         mod = importlib.import_module(f"queries.polars.q{run.QUERY}")
-        return mod.q(**{t: pl.scan_parquet(f"{run.DATA}/{t}/*.parquet") for t in run.TABLES}).collect().to_pandas()
+        return (
+            mod.q(
+                **{t: pl.scan_parquet(f"{run.DATA}/{t}/*.parquet") for t in run.TABLES}
+            )
+            .collect()
+            .to_pandas()
+        )
     if engine == "dask":
         fn = run.dask_query()
-        return [c.cell_contents for c in fn.__closure__][0].compute()
+        return next(c.cell_contents for c in fn.__closure__).compute()
     if engine == "spark":
         fn = run.spark_query()
-        return [c.cell_contents for c in fn.__closure__][0]["df"].toPandas()
+        return next(c.cell_contents for c in fn.__closure__)["df"].toPandas()
 
 
 def normalize(df):
@@ -43,8 +53,16 @@ def normalize(df):
     out = pd.DataFrame()
     for i, c in enumerate(df.columns):
         col = df[c]
-        decimal_objects = col.dtype == object and len(col) and isinstance(col.iloc[0], decimal.Decimal)
-        if pd.api.types.is_numeric_dtype(col) or str(col.dtype).startswith("decimal") or decimal_objects:
+        decimal_objects = (
+            col.dtype == object
+            and len(col)
+            and isinstance(col.iloc[0], decimal.Decimal)
+        )
+        if (
+            pd.api.types.is_numeric_dtype(col)
+            or str(col.dtype).startswith("decimal")
+            or decimal_objects
+        ):
             out[i] = pd.to_numeric(col.astype(float))
         elif pd.api.types.is_datetime64_any_dtype(col) or "date" in str(col.dtype):
             out[i] = pd.to_datetime(col.astype(str)).dt.date.astype(str)
@@ -71,11 +89,20 @@ if __name__ == "__main__":
             for i in ref.columns:
                 a, b = ref[i], got[i]
                 if pd.api.types.is_float_dtype(a):
-                    if not np.allclose(a.to_numpy(float), b.to_numpy(float), rtol=1e-6, equal_nan=True):
+                    if not np.allclose(
+                        a.to_numpy(float), b.to_numpy(float), rtol=1e-6, equal_nan=True
+                    ):
                         x, y = a.to_numpy(float), b.to_numpy(float)
                         worst = np.max(np.abs(x - y) / np.maximum(np.abs(x), 1e-12))
-                        problems.append(f"column {i} values differ, largest relative difference {worst:.2e}")
+                        problems.append(
+                            f"column {i} values differ, largest relative difference {worst:.2e}"
+                        )
                 elif not (a.values == b.values).all():
-                    problems.append(f"column {i} differs, e.g. {a[a != b].iloc[0]!r} vs {b[a != b].iloc[0]!r}")
-        print(f"q{run.QUERY} {engine}: {'match' if not problems else '; '.join(problems)}", flush=True)
+                    problems.append(
+                        f"column {i} differs, e.g. {a[a != b].iloc[0]!r} vs {b[a != b].iloc[0]!r}"
+                    )
+        print(
+            f"q{run.QUERY} {engine}: {'match' if not problems else '; '.join(problems)}",
+            flush=True,
+        )
     os._exit(0)

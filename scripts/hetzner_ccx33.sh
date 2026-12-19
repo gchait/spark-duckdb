@@ -5,9 +5,9 @@
 cd "$(dirname "$0")/.." || exit 1
 set -e
 bash scripts/host_info.sh > results/hetzner_ccx33_host.txt
-q="--queries 1,3,9,18,21 --repeats 3 --sfs 100 --timeout 1800"
-python3 scripts/sweep.py results/hetzner_ccx33_whole.jsonl --engines duckdb,polars,dask,spark $q --mem 28g \
-    --spark-driver-memory 20g
-python3 scripts/sweep.py results/hetzner_ccx33_matched.jsonl --engines dask,spark $q --mem 24g \
-    --spark-driver-memory 16g --dask-memory-limit 5.5GB
+q=(--queries "1,3,9,18,21" --repeats 3 --sfs 100 --timeout 1800)
+python3 scripts/sweep.py results/hetzner_ccx33_whole.jsonl --engines duckdb,polars,dask,spark "${q[@]}" --mem 28g \
+  --spark-driver-memory 20g
+python3 scripts/sweep.py results/hetzner_ccx33_matched.jsonl --engines dask,spark "${q[@]}" --mem 24g \
+  --spark-driver-memory 16g --dask-memory-limit 5.5GB
 echo QUEUE-DONE

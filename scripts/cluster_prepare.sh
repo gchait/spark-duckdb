@@ -14,22 +14,24 @@ pub=$(ssh_to "$head" 'test -f /root/.ssh/cluster || ssh-keygen -q -t ed25519 -N 
 inner="ssh -i /root/.ssh/cluster -o StrictHostKeyChecking=accept-new"
 sum='cd /root/sd/data/sf100-relaxed && find . -type f | sort | xargs md5sum | md5sum'
 for node in "$@"; do
-    ssh_to "${node%=*}" "grep -qF '$pub' /root/.ssh/authorized_keys || echo '$pub' >> /root/.ssh/authorized_keys"
+  ssh_to "${node%=*}" "grep -qF '$pub' /root/.ssh/authorized_keys || echo '$pub' >> /root/.ssh/authorized_keys"
 done
 for node in "$@"; do
-    ssh_to "$head" "cd /root/sd/data && tar cf - sf100-relaxed | $inner root@${node#*=} 'tar xf - -C /root/sd/data'" &
+  ssh_to "$head" "cd /root/sd/data && tar cf - sf100-relaxed | $inner root@${node#*=} 'tar xf - -C /root/sd/data'" &
 done
 wait
 want=$(ssh_to "$head" "$sum")
 for node in "$@"; do
-    got=$(ssh_to "${node%=*}" "$sum")
-    [ "$got" = "$want" ] || { echo "data on ${node%=*} differs from the first server" >&2; exit 1; }
+  got=$(ssh_to "${node%=*}" "$sum")
+  [ "$got" = "$want" ] || {
+    echo "data on ${node%=*} differs from the first server" >&2; exit 1
+  }
 done
 echo "data identical on $(($# + 1)) servers"
 for host in "$head" "${@%=*}"; do
-    ssh_to "$host" 'bash /root/sd/scripts/host_info.sh'
+  ssh_to "$host" 'bash /root/sd/scripts/host_info.sh'
 done
 for node in "$@"; do
-    ssh_to "${node%=*}" 'iperf3 -s -D -1 >/dev/null'
-    echo "iperf3 to ${node#*=}: $(ssh_to "$head" "iperf3 -c ${node#*=} -t 10 -f g" | grep receiver)"
+  ssh_to "${node%=*}" 'iperf3 -s -D -1 >/dev/null'
+  echo "iperf3 to ${node#*=}: $(ssh_to "$head" "iperf3 -c ${node#*=} -t 10 -f g" | grep receiver)"
 done

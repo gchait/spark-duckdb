@@ -23,9 +23,19 @@ TUNED = os.environ.get("PROFILE") == "tuned"
 # Coiled's Dask queries were written for and the one Coiled's TPC-H comparison gave all four engines.
 DATA = f"/data/sf{SF}-relaxed"
 SPILL = "/spill"
-TABLES = ["customer", "lineitem", "nation", "orders", "part", "partsupp", "region", "supplier"]
+TABLES = [
+    "customer",
+    "lineitem",
+    "nation",
+    "orders",
+    "part",
+    "partsupp",
+    "region",
+    "supplier",
+]
 CPUS = len(os.sched_getaffinity(0))
-MEM = open("/sys/fs/cgroup/memory.max").read().strip()
+with open("/sys/fs/cgroup/memory.max") as f:
+    MEM = f.read().strip()
 MEM = int(MEM) if MEM.isdigit() else None
 
 peak = {"anon": 0, "spill": 0}
@@ -46,19 +56,25 @@ def spill_bytes():
 def sample():
     start, last = time.monotonic(), 0.0
     while not done.is_set():
-        for line in open("/sys/fs/cgroup/memory.stat"):
-            if line.startswith("anon "):
-                anon = int(line.split()[1])
-                peak["anon"] = max(peak["anon"], anon)
-                break
+        with open("/sys/fs/cgroup/memory.stat") as f:
+            for line in f:
+                if line.startswith("anon "):
+                    anon = int(line.split()[1])
+                    peak["anon"] = max(peak["anon"], anon)
+                    break
         spill = spill_bytes()
         peak["spill"] = max(peak["spill"], spill)
         # a progress line every 30 s, so the log of a run that times out shows whether it was still working
         if time.monotonic() - last >= 30:
             last = time.monotonic()
-            cpu = next(int(l.split()[1]) for l in open("/sys/fs/cgroup/cpu.stat") if l.startswith("usage_usec"))
-            print(f"PROGRESS {last - start:.0f}s cpu={cpu / 1e6:.0f}s anon={anon / 2**30:.2f}GB "
-                  f"scratch={spill / 2**30:.2f}GB", file=sys.stderr, flush=True)
+            with open("/sys/fs/cgroup/cpu.stat") as f:
+                cpu = next(int(l.split()[1]) for l in f if l.startswith("usage_usec"))
+            print(
+                f"PROGRESS {last - start:.0f}s cpu={cpu / 1e6:.0f}s anon={anon / 2**30:.2f}GB "
+                f"scratch={spill / 2**30:.2f}GB",
+                file=sys.stderr,
+                flush=True,
+            )
         done.wait(0.25)
 
 
@@ -74,7 +90,9 @@ def duckdb_query():
     if TUNED:
         con.execute("SET preserve_insertion_order = false")
     for t in TABLES:
-        con.execute(f"CREATE VIEW {t} AS SELECT * FROM read_parquet('{DATA}/{t}/*.parquet')")
+        con.execute(
+            f"CREATE VIEW {t} AS SELECT * FROM read_parquet('{DATA}/{t}/*.parquet')"
+        )
     utils._scan_ds = lambda t: t
     captured = {}
     utils.run_query = lambda n, sql: captured.setdefault("sql", sql)
@@ -109,12 +127,18 @@ def dask_query():
 
     if ENGINE == "dask-cluster":
         # workers on other machines, started by scripts/cluster_run.py
-        client = Client(os.environ["DASK_SCHEDULER"])
+        _client = Client(os.environ["DASK_SCHEDULER"])
     else:
         workers, threads = (1, CPUS) if TUNED else (CPUS // 2, 2)
         # DASK_MEMORY_LIMIT matches each worker's budget to a cluster's; the default splits the container's limit evenly
-        client = Client(LocalCluster(n_workers=workers, threads_per_worker=threads, local_directory=SPILL,
-                                     memory_limit=os.environ.get("DASK_MEMORY_LIMIT", "auto")))
+        _client = Client(
+            LocalCluster(
+                n_workers=workers,
+                threads_per_worker=threads,
+                local_directory=SPILL,
+                memory_limit=os.environ.get("DASK_MEMORY_LIMIT", "auto"),
+            )
+        )
     df = getattr(dask_queries, f"query_{QUERY:02d}")(f"{DATA}/", None, int(SF))
     return lambda: len(df.compute())
 
@@ -129,13 +153,39 @@ def start_standalone():
 
     spark_class = os.path.join(os.path.dirname(pyspark.__file__), "bin", "spark-class")
     # the master and worker daemons default to 1 GB heaps each; they need far less, and the executors need the room
-    env = dict(os.environ, SPARK_LOCAL_DIRS=SPILL, SPARK_WORKER_DIR="/tmp/work", SPARK_DAEMON_MEMORY="512m")
-    log = open("/tmp/daemons.log", "w")
-    subprocess.Popen([spark_class, "org.apache.spark.deploy.master.Master", "--host", "127.0.0.1"], env=env,
-                     stdout=log, stderr=log)
-    for _ in range(2):
-        subprocess.Popen([spark_class, "org.apache.spark.deploy.worker.Worker", "spark://127.0.0.1:7077",
-                          "--cores", str(CPUS // 2), "--memory", "5g"], env=env, stdout=log, stderr=log)
+    env = dict(
+        os.environ,
+        SPARK_LOCAL_DIRS=SPILL,
+        SPARK_WORKER_DIR="/tmp/work",
+        SPARK_DAEMON_MEMORY="512m",
+    )
+    with open("/tmp/daemons.log", "w") as log:
+        subprocess.Popen(
+            [
+                spark_class,
+                "org.apache.spark.deploy.master.Master",
+                "--host",
+                "127.0.0.1",
+            ],
+            env=env,
+            stdout=log,
+            stderr=log,
+        )
+        for _ in range(2):
+            subprocess.Popen(
+                [
+                    spark_class,
+                    "org.apache.spark.deploy.worker.Worker",
+                    "spark://127.0.0.1:7077",
+                    "--cores",
+                    str(CPUS // 2),
+                    "--memory",
+                    "5g",
+                ],
+                env=env,
+                stdout=log,
+                stderr=log,
+            )
     for _ in range(120):
         try:
             state = json.load(urllib.request.urlopen("http://127.0.0.1:8080/json/"))
@@ -171,7 +221,8 @@ def spark_query():
         )
     else:
         spark = SparkSession.builder.master(f"local[{CPUS}]").config(
-            "spark.driver.memory", os.environ["SPARK_DRIVER_MEMORY"])
+            "spark.driver.memory", os.environ["SPARK_DRIVER_MEMORY"]
+        )
     spark = (
         spark.config("spark.local.dir", SPILL)
         .config("spark.log.level", "ERROR")
@@ -195,14 +246,26 @@ def spark_query():
 
 
 def main():
-    result = {"engine": ENGINE, "sf": SF, "query": QUERY, "profile": "tuned" if TUNED else "default", "cpus": CPUS,
-              "mem_limit": MEM}
+    result = {
+        "engine": ENGINE,
+        "sf": SF,
+        "query": QUERY,
+        "profile": "tuned" if TUNED else "default",
+        "cpus": CPUS,
+        "mem_limit": MEM,
+    }
     threading.Thread(target=sample, daemon=True).start()
     t0 = time.monotonic()
     try:
-        execute = {"duckdb": duckdb_query, "polars": polars_query, "dask": dask_query, "spark": spark_query,
-                   "spark-standalone": spark_query, "spark-cluster": spark_query,
-                   "dask-cluster": dask_query}[ENGINE]()
+        execute = {
+            "duckdb": duckdb_query,
+            "polars": polars_query,
+            "dask": dask_query,
+            "spark": spark_query,
+            "spark-standalone": spark_query,
+            "spark-cluster": spark_query,
+            "dask-cluster": dask_query,
+        }[ENGINE]()
         result["setup_s"] = round(time.monotonic() - t0, 2)
         t1 = time.monotonic()
         result["rows"] = execute()
