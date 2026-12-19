@@ -81,8 +81,9 @@ December 8, 2026.
 
 ## The largest machines
 
-- The 32 TiB u7in-32tb.224xlarge costs $360.99 an hour on demand in us-east-1. Azure's largest priced machine, the
-  Standard_M896ixds_32_v3 with 30,400 GiB, costs $410.40 an hour in East US and is dedicated to a single customer.
+- AWS's 32 TiB u7in-32tb.224xlarge costs $360.99 an hour on demand in us-east-1
+  ([AWS](https://aws.amazon.com/ec2/instance-types/u7i/)). Azure's largest priced machine, the Standard_M896ixds_32_v3
+  with 30,400 GiB, costs $410.40 an hour in East US and is dedicated to a single customer.
   ([Azure](https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/memory-optimized/mdsv3-vhm-series))
 - Memory costs roughly $6 to $14 per TiB per hour across these machines. Google's c4d-highmem-384, with 384 vCPUs and
   3,024 GiB, was the cheapest of that size found, at $23.91 an hour in us-central1.

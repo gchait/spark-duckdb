@@ -50,11 +50,17 @@ three times. Runs were capped at 30 minutes, 20 at scale factor 300.
 the Dockerfile:
 
 ```sh
-tpchgen-cli parquet -s 1 --parts 2 -o data/sf1      # exact-decimal reference for bench/check_answers.py
+# exact-decimal reference for bench/check_answers.py
+tpchgen-cli parquet -s 1 --parts 2 -o data/sf1
 python scripts/relax.py 1
-scripts/generate.sh 10 30 100 300                    # converted copies only
-git clone https://github.com/pola-rs/polars-benchmark data/polars-benchmark    # a252141
-git clone https://github.com/coiled/benchmarks data/coiled-benchmarks          # b32dbf8
+
+# converted copies only
+scripts/generate.sh 10 30 100 300
+
+# query sets at commits a252141 and b32dbf8
+git clone https://github.com/pola-rs/polars-benchmark data/polars-benchmark
+git clone https://github.com/coiled/benchmarks data/coiled-benchmarks
+
 docker build -t sdbench docker
 ```
 
