@@ -23,7 +23,8 @@ scratch includes their normal shuffle files, so it is more than memory-pressure 
 
 The desktop's times drifted with its drive's state over a day, so its variants that differ by tens of percent (Spark
 tuning, Spark standalone, DuckDB tuning) are compared only within the alternating runs in `ab.jsonl`. Its scale factors
-10 and 30 are medians of three runs, five for Dask, and 100 and 300 ran once, capped at 30 and 20 minutes.
+10 and 30 are medians of three runs, five for Dask, and 100 and 300 ran once, except DuckDB and Polars at 100, which ran
+three times. Runs were capped at 30 minutes, 20 at scale factor 300.
 
 ## Layout
 
@@ -41,7 +42,7 @@ tuning, Spark standalone, DuckDB tuning) are compared only within the alternatin
   Spark's shuffle partitions with the scale factor. Dask's tuned run is one worker with all 8 threads instead of four
   with two. Spark standalone runs a master and two 4-core executors inside the same container limits, with the same 10
   GiB of heap as local mode.
-- `research_notes/` has one file per topic, with a quote and a link for every fact.
+- `research_notes.md` has findings from the research that the post doesn't use.
 
 ## Recreating the data
 
