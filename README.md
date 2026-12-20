@@ -57,9 +57,11 @@ python scripts/relax.py 1
 # converted copies only
 scripts/generate.sh 10 30 100 300
 
-# query sets at commits a252141 and b32dbf8
+# query sets
 git clone https://github.com/pola-rs/polars-benchmark data/polars-benchmark
+git -C data/polars-benchmark checkout a252141
 git clone https://github.com/coiled/benchmarks data/coiled-benchmarks
+git -C data/coiled-benchmarks checkout b32dbf8
 
 docker build -t sdbench docker
 ```
