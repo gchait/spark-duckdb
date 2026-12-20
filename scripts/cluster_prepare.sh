@@ -24,7 +24,8 @@ want=$(ssh_to "$head" "$sum")
 for node in "$@"; do
   got=$(ssh_to "${node%=*}" "$sum")
   [ "$got" = "$want" ] || {
-    echo "data on ${node%=*} differs from the first server" >&2; exit 1
+    echo "data on ${node%=*} differs from the first server" >&2
+    exit 1
   }
 done
 echo "data identical on $(($# + 1)) servers"

@@ -19,8 +19,6 @@ run = None
 def frame(engine):
     run.ENGINE = engine
     if engine == "duckdb":
-        import duckdb  # noqa: F401
-
         con_query = run.duckdb_query()
         captured = con_query.__closure__
         # rerun through the same path but keep the rows

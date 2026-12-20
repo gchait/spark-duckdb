@@ -8,7 +8,8 @@ running() { [ -f $pidfile ] && kill -0 "$(cat $pidfile)" 2> /dev/null; }
 case $1 in
 start)
   running && {
-    echo "already running"; exit 1
+    echo "already running"
+    exit 1
   }
   setsid bash -c 'echo $$ >"$0"; exec scripts/overnight.sh' $pidfile >> data/sweep.log 2>&1 &
   sleep 1
@@ -16,7 +17,8 @@ start)
   ;;
 stop)
   running || {
-    echo "not running"; exit 0
+    echo "not running"
+    exit 0
   }
   pgid=$(cat $pidfile)
   kill -TERM -- -"$pgid"
@@ -32,6 +34,7 @@ status)
   tail -3 data/sweep.log 2> /dev/null
   ;;
 *)
-  echo "usage: $0 start|stop|status"; exit 1
+  echo "usage: $0 start|stop|status"
+  exit 1
   ;;
 esac
