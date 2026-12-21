@@ -1,7 +1,8 @@
 #!/bin/bash
 # Start, stop or check the full sweep (scripts/overnight.sh) in the background. Stopping
 # loses only the query that is running; starting again skips everything already in
-# results/sweep.jsonl. usage: bench.sh start|stop|status
+# results/sweep.jsonl.
+# usage: bench.sh start|stop|status
 cd "$(dirname "${0}")/.." || exit 1
 pidfile=data/sweep.pid
 running() { [ -f "${pidfile}" ] && kill -0 "$(cat "${pidfile}")" 2> /dev/null; }
