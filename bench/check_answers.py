@@ -1,6 +1,7 @@
-"""Compare each engine's result values for one query at scale factor 1, on the converted data every engine reads,
-against DuckDB on the original exact-decimal data, column by column, with a relative tolerance for floating-point
-sums. Run inside the benchmark container.
+"""Compare each engine's result values for one query at scale factor 1, on the converted
+data every engine reads, against DuckDB on the original exact-decimal data, column by
+column, with a relative tolerance for floating-point sums. Run inside the benchmark
+container.
 
 usage: check_answers.py QUERY
 """
@@ -70,7 +71,8 @@ def normalize(df):
 
 
 if __name__ == "__main__":
-    # run.py reads its arguments at import, and Dask's worker processes re-import this module, so import it only here
+    # run.py reads its arguments at import, and Dask's worker processes re-import this
+    # module, so import it only here
     sys.argv = [sys.argv[0], "duckdb", "1", sys.argv[1]]
     sys.path.insert(0, "/bench")
     run = importlib.import_module("run")
@@ -93,14 +95,17 @@ if __name__ == "__main__":
                         x, y = a.to_numpy(float), b.to_numpy(float)
                         worst = np.max(np.abs(x - y) / np.maximum(np.abs(x), 1e-12))
                         problems.append(
-                            f"column {i} values differ, largest relative difference {worst:.2e}"
+                            f"column {i} values differ, largest relative difference"
+                            f" {worst:.2e}"
                         )
                 elif not (a.values == b.values).all():
                     problems.append(
-                        f"column {i} differs, e.g. {a[a != b].iloc[0]!r} vs {b[a != b].iloc[0]!r}"
+                        f"column {i} differs, e.g. {a[a != b].iloc[0]!r} vs"
+                        f" {b[a != b].iloc[0]!r}"
                     )
         print(
-            f"q{run.QUERY} {engine}: {'match' if not problems else '; '.join(problems)}",
+            f"q{run.QUERY} {engine}:"
+            f" {'match' if not problems else '; '.join(problems)}",
             flush=True,
         )
     os._exit(0)

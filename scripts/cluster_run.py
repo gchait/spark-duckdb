@@ -1,12 +1,13 @@
-"""Run TPC-H-derived queries on a Spark standalone or Dask cluster spread over several servers and append one JSON line
-per run to a results file. For every query it starts fresh daemons over the private network (the master or scheduler
-and one worker on the first server, one worker on each other server), runs bench/run.py as the driver on the first
-server, then removes the daemons and every server's scratch directory. Each server holds /root/sd as copied from this
-repository, with a byte-identical copy of the data.
+"""Run TPC-H-derived queries on a Spark standalone or Dask cluster spread over several
+servers and append one JSON line per run to a results file. For every query it starts
+fresh daemons over the private network (the master or scheduler and one worker on the
+first server, one worker on each other server), runs bench/run.py as the driver on the
+first server, then removes the daemons and every server's scratch directory. Each server
+holds /root/sd as copied from this repository, with a byte-identical copy of the data.
 
-usage: cluster_run.py OUT.jsonl --engine spark-cluster|dask-cluster --sfs 100 --queries 1,3 --nodes PUB=PRIV,...
-                      [--cores 2] [--worker-mem 6g] [--executor-mem 4g] [--dask-mem 5.5GB] [--driver-mem 768m]
-                      [--timeout 1800] [--repeats 3]
+usage: cluster_run.py OUT.jsonl --engine spark-cluster|dask-cluster --sfs 100 --queries
+1,3 --nodes PUB=PRIV,... [--cores 2] [--worker-mem 6g] [--executor-mem 4g] [--dask-mem
+5.5GB] [--driver-mem 768m] [--timeout 1800] [--repeats 3]
 """
 
 import argparse
@@ -17,14 +18,16 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# run from this repository by default; on the first server, CLUSTER_KEY and CLUSTER_KNOWN_HOSTS point at its own key
+# run from this repository by default; on the first server, CLUSTER_KEY and
+# CLUSTER_KNOWN_HOSTS point at its own key
 KEY = os.environ.get("CLUSTER_KEY", str(ROOT / "keys" / "id_ed25519"))
 KNOWN_HOSTS = os.environ.get("CLUSTER_KNOWN_HOSTS", str(ROOT / "keys" / "known_hosts"))
 SPARK_CLASS = "/usr/local/lib/python3.13/site-packages/pyspark/bin/spark-class"
 MOUNTS = (
-    "-v /root/sd/data:/data:ro -v /root/sd/data/spill:/spill -v /root/sd/bench:/bench:ro "
-    "-v /root/sd/data/polars-benchmark:/queries/polars-benchmark:ro "
-    "-v /root/sd/data/coiled-benchmarks:/queries/coiled-benchmarks:ro"
+    "-v /root/sd/data:/data:ro -v /root/sd/data/spill:/spill -v"
+    " /root/sd/bench:/bench:ro -v"
+    " /root/sd/data/polars-benchmark:/queries/polars-benchmark:ro -v"
+    " /root/sd/data/coiled-benchmarks:/queries/coiled-benchmarks:ro"
 )
 
 
@@ -52,46 +55,54 @@ def reset(nodes):
     for pub, _ in nodes:
         ssh(
             pub,
-            "docker rm -f sd-master sd-worker sd-driver >/dev/null 2>&1; rm -rf /root/sd/data/spill; "
-            "mkdir -p /root/sd/data/spill",
+            "docker rm -f sd-master sd-worker sd-driver >/dev/null 2>&1; rm -rf"
+            " /root/sd/data/spill; mkdir -p /root/sd/data/spill",
         )
 
 
 def start(args, nodes):
-    (head, head_priv) = nodes[0]
+    head, head_priv = nodes[0]
     if args.engine == "spark-cluster":
         ssh(
             head,
-            f"docker run -d --name sd-master --network host -e SPARK_DAEMON_MEMORY=512m sdbench "
-            f"{SPARK_CLASS} org.apache.spark.deploy.master.Master --host {head_priv}",
+            "docker run -d --name sd-master --network host -e SPARK_DAEMON_MEMORY=512m"
+            f" sdbench {SPARK_CLASS} org.apache.spark.deploy.master.Master --host"
+            f" {head_priv}",
         )
         for pub, priv in nodes:
             ssh(
                 pub,
-                f"docker run -d --name sd-worker --network host --memory {args.worker_mem} {MOUNTS} "
-                f"-e SPARK_LOCAL_DIRS=/spill -e SPARK_WORKER_DIR=/tmp/work -e SPARK_DAEMON_MEMORY=512m sdbench "
-                f"{SPARK_CLASS} org.apache.spark.deploy.worker.Worker spark://{head_priv}:7077 "
-                f"--host {priv} --cores {args.cores} --memory {args.worker_mem}",
+                "docker run -d --name sd-worker --network host --memory"
+                f" {args.worker_mem} {MOUNTS} -e SPARK_LOCAL_DIRS=/spill -e"
+                " SPARK_WORKER_DIR=/tmp/work -e SPARK_DAEMON_MEMORY=512m sdbench"
+                f" {SPARK_CLASS} org.apache.spark.deploy.worker.Worker"
+                f" spark://{head_priv}:7077 --host {priv} --cores {args.cores} --memory"
+                f" {args.worker_mem}",
             )
         probe = (
             f'docker exec sd-master python -c "import json, urllib.request; '
-            f"print(json.load(urllib.request.urlopen('http://{head_priv}:8080/json/'))['aliveworkers'])\""
+            f"print(json.load(urllib.request.urlopen('http://{head_priv}:8080/json/'))"
+            f"['aliveworkers'])\""
         )
     else:
         ssh(
             head,
-            f"docker run -d --name sd-master --network host sdbench dask scheduler --host {head_priv}",
+            "docker run -d --name sd-master --network host sdbench dask scheduler"
+            f" --host {head_priv}",
         )
         for pub, priv in nodes:
             ssh(
                 pub,
-                f"docker run -d --name sd-worker --network host --memory {args.worker_mem} {MOUNTS} sdbench "
-                f"dask worker tcp://{head_priv}:8786 --host {priv} --nworkers 1 --nthreads {args.cores} "
-                f"--memory-limit {args.dask_mem} --local-directory /spill",
+                "docker run -d --name sd-worker --network host --memory"
+                f" {args.worker_mem} {MOUNTS} sdbench dask worker"
+                f" tcp://{head_priv}:8786 --host {priv} --nworkers 1 --nthreads"
+                f" {args.cores} --memory-limit {args.dask_mem} --local-directory"
+                " /spill",
             )
         probe = (
             f'docker exec sd-master python -c "from distributed import Client; '
-            f"print(len(Client('tcp://{head_priv}:8786', timeout=10).scheduler_info()['workers']))\""
+            f"print(len(Client('tcp://{head_priv}:8786',"
+            " timeout=10).scheduler_info()['workers']))\""
         )
     for _ in range(120):
         out = ssh(head, probe).stdout.strip()
@@ -106,9 +117,10 @@ def run_one(args, nodes, sf, query):
     reset(nodes)
     start(args, nodes)
     env = (
-        f"-e HOME=/tmp -e SPARK_MASTER=spark://{head_priv}:7077 -e DRIVER_HOST={head_priv} "
-        f"-e SPARK_DRIVER_MEMORY={args.driver_mem} -e SPARK_EXECUTOR_MEMORY={args.executor_mem} "
-        f"-e SPARK_EXECUTOR_CORES={args.cores} -e DASK_SCHEDULER=tcp://{head_priv}:8786"
+        f"-e HOME=/tmp -e SPARK_MASTER=spark://{head_priv}:7077 -e"
+        f" DRIVER_HOST={head_priv} -e SPARK_DRIVER_MEMORY={args.driver_mem} -e"
+        f" SPARK_EXECUTOR_MEMORY={args.executor_mem} -e"
+        f" SPARK_EXECUTOR_CORES={args.cores} -e DASK_SCHEDULER=tcp://{head_priv}:8786"
     )
     cmd = (
         f"docker run --name sd-driver --network host {env} {MOUNTS} -w /tmp sdbench "
@@ -144,7 +156,8 @@ def run_one(args, nodes, sf, query):
         result["status"] = "exit_no_result"
     if result["status"] != "ok":
         result["stderr_tail"] = err[-1500:]
-    # the driver container's memory and scratch figures describe the first server only, so they are dropped
+    # the driver container's memory and scratch figures describe the first server only,
+    # so they are dropped
     result.pop("peak_anon_gb", None)
     result.pop("peak_spill_gb", None)
     reset(nodes)
@@ -179,7 +192,8 @@ def main():
                 ok, failed = done.get(key, (0, False))
                 done[key] = (ok + (r["status"] == "ok"), failed or r["status"] != "ok")
     with open(args.out, "a") as f:
-        # one pass over every query per repeat, so a slow stretch of time spreads over all of them
+        # one pass over every query per repeat, so a slow stretch of time spreads over
+        # all of them
         for _ in range(args.repeats):
             for sf in args.sfs.split(","):
                 for query in map(int, args.queries.split(",")):
@@ -187,7 +201,7 @@ def main():
                     if failed or ok >= args.repeats:
                         continue
                     r = run_one(args, nodes, sf, query)
-                    done[(args.engine, sf, query)] = (
+                    done[args.engine, sf, query] = (
                         ok + (r["status"] == "ok"),
                         r["status"] != "ok",
                     )

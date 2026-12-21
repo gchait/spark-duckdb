@@ -1,7 +1,8 @@
-"""Write a copy of a generated scale factor with dates as timestamp_s and decimals as double, file for file, the
-schema Coiled's Dask queries were written against.
+"""Write a copy of a generated scale factor with dates as timestamp_s and decimals as
+double, file for file, the schema Coiled's Dask queries were written against.
 
-With --delete-source, each original file is deleted once converted, so a disk that holds one copy is enough.
+With --delete-source, each original file is deleted once converted, so a disk that holds
+one copy is enough.
 
 usage: relax.py SF [--delete-source]
 """
@@ -26,7 +27,8 @@ for f in sorted(src.glob("*/*.parquet")):
     out = dst / f.parent.name / f.name
     out.parent.mkdir(parents=True, exist_ok=True)
     con.execute(
-        f"COPY (SELECT {', '.join(cols)} FROM '{f}') TO '{out}' (FORMAT parquet, COMPRESSION snappy)"
+        f"COPY (SELECT {', '.join(cols)} FROM '{f}') TO '{out}' (FORMAT parquet,"
+        " COMPRESSION snappy)"
     )
     if "--delete-source" in sys.argv:
         f.unlink()
