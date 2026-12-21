@@ -1,7 +1,7 @@
 #!/bin/bash
 # Measure the scratch disk the engines spill to, with fio in a throwaway container pinned like the benchmark runs,
 # and write the summary to results/disk.txt.
-cd "$(dirname "$0")/.." || exit 1
+cd "$(dirname "${0}")/.." || exit 1
 set -e
 mkdir -p data/disktest
 docker build -q -t sdbench-fio - > /dev/null << 'DOCKERFILE'
@@ -9,8 +9,8 @@ FROM debian:trixie-slim
 RUN apt-get update -qq && apt-get install -y -qq fio && rm -rf /var/lib/apt/lists/*
 DOCKERFILE
 run() {
-  echo "== $1"
-  docker run --rm --user "$(id -u):$(id -g)" --cpuset-cpus 0-7 -v "$PWD/data/disktest:/t" -w /t sdbench-fio \
+  echo "== ${1}"
+  docker run --rm --user "$(id -u):$(id -g)" --cpuset-cpus 0-7 -v "${PWD}/data/disktest:/t" -w /t sdbench-fio \
     fio --name=t --directory=/t --group_reporting --end_fsync=1 "${@:2}" | grep -E '^\s+(WRITE|READ):'
   rm -f data/disktest/*
 }
