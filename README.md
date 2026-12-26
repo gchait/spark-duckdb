@@ -51,6 +51,9 @@ which ran three times. Runs were capped at 30 minutes, 20 at scale factor 300.
   standalone runs a master and two 4-core executors inside the same container limits,
   with the same 10 GiB of heap as local mode.
 - `research_notes.md` has findings from the research that the post doesn't use.
+- `pyrightconfig.json` points basedpyright and VS Code's Pyright at `.venv`, which for
+  that holds the packages the Dockerfile installs, `pandas-stubs==3.1.2.261202` and
+  `pyarrow-stubs==26.0.1.20261224`.
 
 ## Recreating the data
 

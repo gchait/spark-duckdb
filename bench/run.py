@@ -19,6 +19,8 @@ import sys
 import threading
 import time
 import traceback
+from collections.abc import Callable
+from typing import cast
 
 ENGINE, SF, QUERY = sys.argv[1], sys.argv[2], int(sys.argv[3])
 TUNED = os.environ.get("PROFILE") == "tuned"
@@ -39,14 +41,14 @@ TABLES = [
 ]
 CPUS = len(os.sched_getaffinity(0))
 with open("/sys/fs/cgroup/memory.max") as f:
-    MEM = f.read().strip()
-MEM = int(MEM) if MEM.isdigit() else None
+    limit = f.read().strip()
+MEM = int(limit) if limit.isdigit() else None
 
 peak = {"anon": 0, "spill": 0}
 done = threading.Event()
 
 
-def spill_bytes():
+def spill_bytes() -> int:
     total = 0
     for root, _, files in os.walk(SPILL):
         for f in files:
@@ -57,8 +59,9 @@ def spill_bytes():
     return total
 
 
-def sample():
+def sample() -> None:
     start, last = time.monotonic(), 0.0
+    anon = 0
     while not done.is_set():
         with open("/sys/fs/cgroup/memory.stat") as f:
             for line in f:
@@ -75,38 +78,47 @@ def sample():
             with open("/sys/fs/cgroup/cpu.stat") as f:
                 cpu = next(int(l.split()[1]) for l in f if l.startswith("usage_usec"))
             print(
-                f"PROGRESS {last - start:.0f}s cpu={cpu / 1e6:.0f}s"
-                f" anon={anon / 2**30:.2f}GB scratch={spill / 2**30:.2f}GB",
+                (
+                    f"PROGRESS {last - start:.0f}s cpu={cpu / 1e6:.0f}s"
+                    f" anon={anon / 2**30:.2f}GB scratch={spill / 2**30:.2f}GB"
+                ),
                 file=sys.stderr,
                 flush=True,
             )
-        done.wait(0.25)
+        _ = done.wait(0.25)
 
 
-def duckdb_query():
+def duckdb_query() -> Callable[[], int]:
     import duckdb
 
     sys.path.insert(0, "/queries/polars-benchmark")
     utils = importlib.import_module("queries.duckdb.utils")
     con = duckdb.connect()
-    con.execute(f"SET temp_directory = '{SPILL}'")
+    _ = con.execute(f"SET temp_directory = '{SPILL}'")
     # DuckDB counts the host's CPUs, not the container's cpuset, so it would start more
     # threads than it has cores
-    con.execute(f"SET threads = {CPUS}")
+    _ = con.execute(f"SET threads = {CPUS}")
     if TUNED:
-        con.execute("SET preserve_insertion_order = false")
+        _ = con.execute("SET preserve_insertion_order = false")
     for t in TABLES:
-        con.execute(
+        _ = con.execute(
             f"CREATE VIEW {t} AS SELECT * FROM read_parquet('{DATA}/{t}/*.parquet')"
         )
-    utils._scan_ds = lambda t: t
-    captured = {}
-    utils.run_query = lambda n, sql: captured.setdefault("sql", sql)
-    importlib.import_module(f"queries.duckdb.q{QUERY}").q()
+    captured: dict[str, str] = {}
+
+    def scan_ds(t: str) -> str:
+        return t
+
+    def run_query(_: object, sql: str) -> str:
+        return captured.setdefault("sql", sql)
+
+    utils._scan_ds = scan_ds  # pyright: ignore[reportAttributeAccessIssue]
+    utils.run_query = run_query  # pyright: ignore[reportAttributeAccessIssue]
+    cast(Callable[[], None], importlib.import_module(f"queries.duckdb.q{QUERY}").q)()
     return lambda: len(con.sql(captured["sql"]).fetchall())
 
 
-def polars_query():
+def polars_query() -> Callable[[], int]:
     # Polars spills to /var/tmp/polars-$USER/spill by default; put it where the sampler
     # and the other engines spill
     os.environ["POLARS_OOC_SPILL_DIR"] = SPILL
@@ -116,21 +128,27 @@ def polars_query():
 
     sys.path.insert(0, "/queries/polars-benchmark")
     mod = importlib.import_module(f"queries.polars.q{QUERY}")
-    lf = mod.q(**{t: pl.scan_parquet(f"{DATA}/{t}/*.parquet") for t in TABLES})
+    q = cast(Callable[..., pl.LazyFrame], mod.q)
+    lf = q(**{t: pl.scan_parquet(f"{DATA}/{t}/*.parquet") for t in TABLES})
     return lambda: lf.collect().height
 
 
-def dask_query():
+def dask_query() -> Callable[[], int]:
     from distributed import Client, LocalCluster
 
     sys.path.insert(0, "/queries/coiled-benchmarks/tests/tpch")
     import dask.dataframe as dd
-    import dask_queries
+
+    dask_queries = importlib.import_module("dask_queries")
 
     # Dask otherwise makes one partition per file, which ran its workers out of memory
     # in testing; 64 MiB blocks split each lineitem file in four.
-    original = dd.read_parquet
-    dd.read_parquet = lambda path, **kwargs: original(path, blocksize="64MiB", **kwargs)
+    original = cast(Callable[..., dd.DataFrame], dd.read_parquet)
+
+    def read_parquet(path: str, **kwargs: object) -> dd.DataFrame:
+        return original(path, blocksize="64MiB", **kwargs)
+
+    dd.read_parquet = read_parquet
 
     if ENGINE == "dask-cluster":
         # workers on other machines, started by scripts/cluster_run.py
@@ -147,14 +165,19 @@ def dask_query():
                 memory_limit=os.environ.get("DASK_MEMORY_LIMIT", "auto"),
             )
         )
-    df = getattr(dask_queries, f"query_{QUERY:02d}")(f"{DATA}/", None, int(SF))
-    return lambda: len(df.compute())
+    query = cast(
+        Callable[[str, None, int], dd.DataFrame],
+        getattr(dask_queries, f"query_{QUERY:02d}"),
+    )
+    df = query(f"{DATA}/", None, int(SF))
+    return lambda: len(df.compute())  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
 
 
-def start_standalone():
+def start_standalone() -> str:
     """Start a Spark standalone master and two workers of half the cores each in this
     container, so the cluster shares the same CPU and memory limits as local mode.
     Returns the master URL."""
+    import http.client
     import subprocess
     import urllib.request
 
@@ -170,7 +193,7 @@ def start_standalone():
         SPARK_DAEMON_MEMORY="512m",
     )
     with open("/tmp/daemons.log", "w") as log:
-        subprocess.Popen(
+        _ = subprocess.Popen(
             [
                 spark_class,
                 "org.apache.spark.deploy.master.Master",
@@ -182,7 +205,7 @@ def start_standalone():
             stderr=log,
         )
         for _ in range(2):
-            subprocess.Popen(
+            _ = subprocess.Popen(
                 [
                     spark_class,
                     "org.apache.spark.deploy.worker.Worker",
@@ -198,7 +221,11 @@ def start_standalone():
             )
     for _ in range(120):
         try:
-            state = json.load(urllib.request.urlopen("http://127.0.0.1:8080/json/"))
+            response = cast(
+                http.client.HTTPResponse,
+                urllib.request.urlopen("http://127.0.0.1:8080/json/"),
+            )
+            state = cast(dict[str, object], json.load(response))
             if state["aliveworkers"] == 2:
                 return "spark://127.0.0.1:7077"
         except OSError:
@@ -207,8 +234,8 @@ def start_standalone():
     raise RuntimeError("standalone cluster did not start")
 
 
-def spark_query():
-    from pyspark.sql import SparkSession
+def spark_query() -> Callable[[], int]:
+    from pyspark.sql import DataFrame, SparkSession
 
     sys.path.insert(0, "/queries/polars-benchmark")
     utils = importlib.import_module("queries.pyspark.utils")
@@ -246,20 +273,24 @@ def spark_query():
         spark = spark.config("spark.sql.shuffle.partitions", str(max(200, 8 * int(SF))))
     spark = spark.getOrCreate()
 
-    def read(t):
+    def read(t: str) -> DataFrame:
         df = spark.read.parquet(f"{DATA}/{t}")
         df.createOrReplaceTempView(t)
         return df
 
-    utils._read_ds = read
-    captured = {}
-    utils.run_query = lambda n, df: captured.setdefault("df", df)
-    importlib.import_module(f"queries.pyspark.q{QUERY}").q()
+    captured: dict[str, DataFrame] = {}
+
+    def run_query(_: object, df: DataFrame) -> DataFrame:
+        return captured.setdefault("df", df)
+
+    utils._read_ds = read  # pyright: ignore[reportAttributeAccessIssue]
+    utils.run_query = run_query  # pyright: ignore[reportAttributeAccessIssue]
+    cast(Callable[[], None], importlib.import_module(f"queries.pyspark.q{QUERY}").q)()
     return lambda: len(captured["df"].collect())
 
 
-def main():
-    result = {
+def main() -> None:
+    result: dict[str, object] = {
         "engine": ENGINE,
         "sf": SF,
         "query": QUERY,

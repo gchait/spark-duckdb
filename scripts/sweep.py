@@ -19,6 +19,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import cast
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
@@ -40,9 +41,23 @@ LOG_EVENTS = [
 ]
 
 
-def run_one(args, engine, sf, query):
+class Args(argparse.Namespace):
+    out: str = ""
+    engines: str = ""
+    sfs: str = ""
+    queries: str = ""
+    repeats: int = 3
+    cpus: str = "0-7"
+    mem: str = "14g"
+    spark_driver_memory: str = "10g"
+    timeout: int = 1800
+    dask_memory_limit: str | None = None
+    profile: str = "default"
+
+
+def run_one(args: Args, engine: str, sf: str, query: int) -> dict[str, object]:
     name = f"sdbench-{engine}-{sf}-{query}-{args.profile}"
-    subprocess.run(["docker", "rm", "-f", name], check=False, capture_output=True)
+    _ = subprocess.run(["docker", "rm", "-f", name], check=False, capture_output=True)
     shutil.rmtree(SPILL, ignore_errors=True)
     SPILL.mkdir()
     cmd = [
@@ -98,7 +113,7 @@ def run_one(args, engine, sf, query):
         out, err = proc.stdout, proc.stderr
         timed_out = False
     except subprocess.TimeoutExpired as e:
-        subprocess.run(["docker", "kill", name], check=False, capture_output=True)
+        _ = subprocess.run(["docker", "kill", name], check=False, capture_output=True)
         out, err = (e.stdout or b"").decode(), (e.stderr or b"").decode()
         timed_out = True
     except KeyboardInterrupt:
@@ -106,7 +121,7 @@ def run_one(args, engine, sf, query):
         # for a few seconds
         for _ in range(10):
             time.sleep(1)
-            subprocess.run(
+            _ = subprocess.run(
                 ["docker", "rm", "-f", name], check=False, capture_output=True
             )
         shutil.rmtree(SPILL, ignore_errors=True)
@@ -120,11 +135,11 @@ def run_one(args, engine, sf, query):
     )
     if inspect.returncode != 0:
         raise RuntimeError(f"container {name} never ran: {err[-500:]}")
-    state = json.loads(inspect.stdout)
-    subprocess.run(["docker", "rm", "-f", name], check=False, capture_output=True)
+    state = cast(dict[str, object], json.loads(inspect.stdout))
+    _ = subprocess.run(["docker", "rm", "-f", name], check=False, capture_output=True)
     line = next((l for l in out.splitlines() if l.startswith("RESULT ")), None)
-    result = (
-        json.loads(line[7:])
+    result: dict[str, object] = (
+        cast(dict[str, object], json.loads(line[7:]))
         if line
         else {"engine": engine, "sf": str(sf), "query": query, "profile": args.profile}
     )
@@ -140,34 +155,34 @@ def run_one(args, engine, sf, query):
     if result["status"] != "ok":
         result["stderr_tail"] = err[-1500:]
         LOGS.mkdir(exist_ok=True)
-        (LOGS / f"{name}-{started}.log").write_text(err)
+        _ = (LOGS / f"{name}-{started}.log").write_text(err)
         result["log_events"] = {k: err.count(k) for k in LOG_EVENTS if k in err}
     shutil.rmtree(SPILL, ignore_errors=True)
     return result
 
 
-def main():
+def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("out")
-    p.add_argument("--engines", required=True)
-    p.add_argument("--sfs", required=True)
-    p.add_argument("--queries", required=True)
-    p.add_argument("--repeats", type=int, default=3)
-    p.add_argument("--cpus", default="0-7")
-    p.add_argument("--mem", default="14g")
-    p.add_argument("--spark-driver-memory", default="10g")
-    p.add_argument("--timeout", type=int, default=1800)
-    p.add_argument(
+    _ = p.add_argument("out")
+    _ = p.add_argument("--engines", required=True)
+    _ = p.add_argument("--sfs", required=True)
+    _ = p.add_argument("--queries", required=True)
+    _ = p.add_argument("--repeats", type=int)
+    _ = p.add_argument("--cpus")
+    _ = p.add_argument("--mem")
+    _ = p.add_argument("--spark-driver-memory")
+    _ = p.add_argument("--timeout", type=int)
+    _ = p.add_argument(
         "--dask-memory-limit", help="each Dask worker's memory limit, such as 5.5GB"
     )
-    p.add_argument("--profile", choices=["default", "tuned"], default="default")
-    args = p.parse_args()
-    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt))
-    done = {}
+    _ = p.add_argument("--profile", choices=["default", "tuned"])
+    args = p.parse_args(namespace=Args())
+    _ = signal.signal(signal.SIGTERM, signal.default_int_handler)
+    done: dict[tuple[object, str, object, object], tuple[int, bool]] = {}
     if Path(args.out).exists():
         with open(args.out) as existing:
             for line in existing:
-                r = json.loads(line)
+                r = cast(dict[str, object], json.loads(line))
                 key = (
                     r["engine"],
                     str(r["sf"]),
@@ -183,7 +198,7 @@ def main():
                     ok, failed = done.get((engine, sf, query, args.profile), (0, False))
                     for _ in range(0 if failed else max(0, args.repeats - ok)):
                         r = run_one(args, engine, sf, query)
-                        f.write(json.dumps(r) + "\n")
+                        _ = f.write(json.dumps(r) + "\n")
                         f.flush()
                         print(
                             r["engine"],

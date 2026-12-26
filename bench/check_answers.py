@@ -10,44 +10,54 @@ import decimal
 import importlib
 import os
 import sys
+from collections.abc import Callable
+from typing import cast
 
 import numpy as np
 import pandas as pd
+from numpy.typing import NDArray
 
-run = None
+
+def cells(fn: Callable[[], int]) -> list[object]:
+    return [cast(object, c.cell_contents) for c in fn.__closure__ or ()]
 
 
-def frame(engine):
+def frame(engine: str) -> pd.DataFrame:
     run.ENGINE = engine
     if engine == "duckdb":
-        con_query = run.duckdb_query()
-        captured = con_query.__closure__
+        import duckdb
+
+        captured = cells(run.duckdb_query())
         # rerun through the same path but keep the rows
-        sql = next(
-            c.cell_contents for c in captured if isinstance(c.cell_contents, dict)
-        )["sql"]
-        con = next(c.cell_contents for c in captured if hasattr(c.cell_contents, "sql"))
-        return con.sql(sql).df()
+        saved = next(cast(dict[str, str], c) for c in captured if isinstance(c, dict))
+        con = next(
+            cast(duckdb.DuckDBPyConnection, c) for c in captured if hasattr(c, "sql")
+        )
+        return cast(pd.DataFrame, con.sql(saved["sql"]).df())
     if engine == "polars":
         import polars as pl
 
         mod = importlib.import_module(f"queries.polars.q{run.QUERY}")
+        q = cast(Callable[..., pl.LazyFrame], mod.q)
         return (
-            mod.q(
-                **{t: pl.scan_parquet(f"{run.DATA}/{t}/*.parquet") for t in run.TABLES}
-            )
+            q(**{t: pl.scan_parquet(f"{run.DATA}/{t}/*.parquet") for t in run.TABLES})
             .collect()
             .to_pandas()
         )
     if engine == "dask":
-        fn = run.dask_query()
-        return next(c.cell_contents for c in fn.__closure__).compute()
+        import dask.dataframe as dd
+
+        df = cast(dd.DataFrame, cells(run.dask_query())[0])
+        return cast(pd.DataFrame, df.compute())  # pyright: ignore[reportUnknownMemberType]
     if engine == "spark":
-        fn = run.spark_query()
-        return next(c.cell_contents for c in fn.__closure__)["df"].toPandas()
+        from pyspark.sql import DataFrame
+
+        captured = cast(dict[str, DataFrame], cells(run.spark_query())[0])
+        return captured["df"].toPandas()
+    raise ValueError(engine)
 
 
-def normalize(df):
+def normalize(df: pd.DataFrame) -> pd.DataFrame:
     df = df.reset_index(drop=True)
     out = pd.DataFrame()
     for i, c in enumerate(df.columns):
@@ -75,37 +85,39 @@ if __name__ == "__main__":
     # module, so import it only here
     sys.argv = [sys.argv[0], "duckdb", "1", sys.argv[1]]
     sys.path.insert(0, "/bench")
-    run = importlib.import_module("run")
+    import run
+
     converted = run.DATA
     run.DATA = converted.removesuffix("-relaxed")
     ref = normalize(frame("duckdb"))
     run.DATA = converted
     for engine in ["duckdb", "polars", "dask", "spark"]:
         got = normalize(frame(engine))
-        problems = []
+        problems: list[str] = []
         if got.shape != ref.shape:
             problems.append(f"shape {got.shape} vs {ref.shape}")
         else:
             for i in ref.columns:
                 a, b = ref[i], got[i]
                 if pd.api.types.is_float_dtype(a):
-                    if not np.allclose(
-                        a.to_numpy(float), b.to_numpy(float), rtol=1e-6, equal_nan=True
-                    ):
-                        x, y = a.to_numpy(float), b.to_numpy(float)
+                    x = cast(NDArray[np.float64], a.to_numpy(float))
+                    y = cast(NDArray[np.float64], b.to_numpy(float))
+                    if not np.allclose(x, y, rtol=1e-6, equal_nan=True):
                         worst = np.max(np.abs(x - y) / np.maximum(np.abs(x), 1e-12))
                         problems.append(
                             f"column {i} values differ, largest relative difference"
-                            f" {worst:.2e}"
+                            + f" {worst:.2e}"
                         )
-                elif not (a.values == b.values).all():
+                elif not (a == b).all():
                     problems.append(
                         f"column {i} differs, e.g. {a[a != b].iloc[0]!r} vs"
-                        f" {b[a != b].iloc[0]!r}"
+                        + f" {b[a != b].iloc[0]!r}"
                     )
         print(
-            f"q{run.QUERY} {engine}:"
-            f" {'match' if not problems else '; '.join(problems)}",
+            (
+                f"q{run.QUERY} {engine}:"
+                f" {'match' if not problems else '; '.join(problems)}"
+            ),
             flush=True,
         )
     os._exit(0)

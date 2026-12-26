@@ -9,6 +9,7 @@ usage: relax.py SF [--delete-source]
 
 import sys
 from pathlib import Path
+from typing import cast
 
 import duckdb
 
@@ -16,8 +17,9 @@ src = Path(__file__).resolve().parent.parent / "data" / f"sf{sys.argv[1]}"
 dst = src.with_name(src.name + "-relaxed")
 con = duckdb.connect()
 for f in sorted(src.glob("*/*.parquet")):
-    cols = []
-    for name, typ, *_ in con.execute(f"DESCRIBE SELECT * FROM '{f}'").fetchall():
+    cols: list[str] = []
+    described = con.execute(f"DESCRIBE SELECT * FROM '{f}'").fetchall()
+    for name, typ, *_ in cast(list[tuple[str, ...]], described):
         if typ == "DATE":
             cols.append(f"{name}::TIMESTAMP_S AS {name}")
         elif typ.startswith("DECIMAL"):
@@ -26,9 +28,9 @@ for f in sorted(src.glob("*/*.parquet")):
             cols.append(name)
     out = dst / f.parent.name / f.name
     out.parent.mkdir(parents=True, exist_ok=True)
-    con.execute(
+    _ = con.execute(
         f"COPY (SELECT {', '.join(cols)} FROM '{f}') TO '{out}' (FORMAT parquet,"
-        " COMPRESSION snappy)"
+        + " COMPRESSION snappy)"
     )
     if "--delete-source" in sys.argv:
         f.unlink()

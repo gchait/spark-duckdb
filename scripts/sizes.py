@@ -21,6 +21,6 @@ for d in sorted(
             meta.row_group(i).total_byte_size for i in range(meta.num_row_groups)
         )
     print(
-        f"{d.name}: {disk / 1e9:.1f} GB on disk ({disk / LIMIT:.2f}x), {raw / 1e9:.1f}"
-        f" GB uncompressed ({raw / LIMIT:.2f}x)"
+        f"{d.name}: {disk / 1e9:.1f} GB on disk ({disk / LIMIT:.2f}x),"
+        + f" {raw / 1e9:.1f} GB uncompressed ({raw / LIMIT:.2f}x)"
     )

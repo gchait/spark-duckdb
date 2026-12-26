@@ -15,7 +15,9 @@ import json
 import os
 import subprocess
 import time
+from collections.abc import Iterator
 from pathlib import Path
+from typing import cast
 
 ROOT = Path(__file__).resolve().parent.parent
 # run from this repository by default; on the first server, CLUSTER_KEY and
@@ -31,7 +33,24 @@ MOUNTS = (
 )
 
 
-def ssh(host, command, timeout=120):
+class Args(argparse.Namespace):
+    out: str = ""
+    engine: str = ""
+    sfs: str = ""
+    queries: str = ""
+    nodes: str = ""
+    cores: str = "2"
+    worker_mem: str = "6g"
+    executor_mem: str = "4g"
+    dask_mem: str = "5.5GB"
+    driver_mem: str = "768m"
+    timeout: int = 1800
+    repeats: int = 1
+
+
+def ssh(
+    host: str, command: str, timeout: int = 120
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [
             "ssh",
@@ -51,33 +70,39 @@ def ssh(host, command, timeout=120):
     )
 
 
-def reset(nodes):
+def reset(nodes: list[tuple[str, str]]) -> None:
     for pub, _ in nodes:
-        ssh(
+        _ = ssh(
             pub,
-            "docker rm -f sd-master sd-worker sd-driver >/dev/null 2>&1; rm -rf"
-            " /root/sd/data/spill; mkdir -p /root/sd/data/spill",
+            (
+                "docker rm -f sd-master sd-worker sd-driver >/dev/null 2>&1; rm -rf"
+                " /root/sd/data/spill; mkdir -p /root/sd/data/spill"
+            ),
         )
 
 
-def start(args, nodes):
+def start(args: Args, nodes: list[tuple[str, str]]) -> None:
     head, head_priv = nodes[0]
     if args.engine == "spark-cluster":
-        ssh(
+        _ = ssh(
             head,
-            "docker run -d --name sd-master --network host -e SPARK_DAEMON_MEMORY=512m"
-            f" sdbench {SPARK_CLASS} org.apache.spark.deploy.master.Master --host"
-            f" {head_priv}",
+            (
+                "docker run -d --name sd-master --network host -e"
+                f" SPARK_DAEMON_MEMORY=512m sdbench {SPARK_CLASS}"
+                f" org.apache.spark.deploy.master.Master --host {head_priv}"
+            ),
         )
         for pub, priv in nodes:
-            ssh(
+            _ = ssh(
                 pub,
-                "docker run -d --name sd-worker --network host --memory"
-                f" {args.worker_mem} {MOUNTS} -e SPARK_LOCAL_DIRS=/spill -e"
-                " SPARK_WORKER_DIR=/tmp/work -e SPARK_DAEMON_MEMORY=512m sdbench"
-                f" {SPARK_CLASS} org.apache.spark.deploy.worker.Worker"
-                f" spark://{head_priv}:7077 --host {priv} --cores {args.cores} --memory"
-                f" {args.worker_mem}",
+                (
+                    "docker run -d --name sd-worker --network host --memory"
+                    f" {args.worker_mem} {MOUNTS} -e SPARK_LOCAL_DIRS=/spill -e"
+                    " SPARK_WORKER_DIR=/tmp/work -e SPARK_DAEMON_MEMORY=512m sdbench"
+                    f" {SPARK_CLASS} org.apache.spark.deploy.worker.Worker"
+                    f" spark://{head_priv}:7077 --host {priv} --cores {args.cores}"
+                    f" --memory {args.worker_mem}"
+                ),
             )
         probe = (
             f'docker exec sd-master python -c "import json, urllib.request; '
@@ -85,19 +110,23 @@ def start(args, nodes):
             f"['aliveworkers'])\""
         )
     else:
-        ssh(
+        _ = ssh(
             head,
-            "docker run -d --name sd-master --network host sdbench dask scheduler"
-            f" --host {head_priv}",
+            (
+                "docker run -d --name sd-master --network host sdbench dask scheduler"
+                f" --host {head_priv}"
+            ),
         )
         for pub, priv in nodes:
-            ssh(
+            _ = ssh(
                 pub,
-                "docker run -d --name sd-worker --network host --memory"
-                f" {args.worker_mem} {MOUNTS} sdbench dask worker"
-                f" tcp://{head_priv}:8786 --host {priv} --nworkers 1 --nthreads"
-                f" {args.cores} --memory-limit {args.dask_mem} --local-directory"
-                " /spill",
+                (
+                    "docker run -d --name sd-worker --network host --memory"
+                    f" {args.worker_mem} {MOUNTS} sdbench dask worker"
+                    f" tcp://{head_priv}:8786 --host {priv} --nworkers 1 --nthreads"
+                    f" {args.cores} --memory-limit {args.dask_mem} --local-directory"
+                    " /spill"
+                ),
             )
         probe = (
             f'docker exec sd-master python -c "from distributed import Client; '
@@ -112,7 +141,9 @@ def start(args, nodes):
     raise RuntimeError(f"cluster did not reach {len(nodes)} workers")
 
 
-def run_one(args, nodes, sf, query):
+def run_one(
+    args: Args, nodes: list[tuple[str, str]], sf: str, query: int
+) -> dict[str, object]:
     head, head_priv = nodes[0]
     reset(nodes)
     start(args, nodes)
@@ -139,8 +170,8 @@ def run_one(args, nodes, sf, query):
         )
     wall = round(time.monotonic() - t0, 2)
     line = next((l for l in out.splitlines() if l.startswith("RESULT ")), None)
-    result = (
-        json.loads(line[7:])
+    result: dict[str, object] = (
+        cast(dict[str, object], json.loads(line[7:]))
         if line
         else {
             "engine": args.engine,
@@ -149,7 +180,7 @@ def run_one(args, nodes, sf, query):
             "profile": "default",
         }
     )
-    result.update(wall_s=wall, started=started, nodes=len(nodes))
+    _ = result.update(wall_s=wall, started=started, nodes=len(nodes))
     if timed_out:
         result["status"] = "timeout"
     elif not line:
@@ -158,36 +189,38 @@ def run_one(args, nodes, sf, query):
         result["stderr_tail"] = err[-1500:]
     # the driver container's memory and scratch figures describe the first server only,
     # so they are dropped
-    result.pop("peak_anon_gb", None)
-    result.pop("peak_spill_gb", None)
+    _ = result.pop("peak_anon_gb", None)
+    _ = result.pop("peak_spill_gb", None)
     reset(nodes)
     return result
 
 
-def main():
+def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("out")
-    p.add_argument("--engine", choices=["spark-cluster", "dask-cluster"], required=True)
-    p.add_argument("--sfs", required=True)
-    p.add_argument("--queries", required=True)
-    p.add_argument(
+    _ = p.add_argument("out")
+    _ = p.add_argument(
+        "--engine", choices=["spark-cluster", "dask-cluster"], required=True
+    )
+    _ = p.add_argument("--sfs", required=True)
+    _ = p.add_argument("--queries", required=True)
+    _ = p.add_argument(
         "--nodes",
         required=True,
         help="comma-separated PUBLIC=PRIVATE addresses, the first is the head",
     )
-    p.add_argument("--cores", default="2")
-    p.add_argument("--worker-mem", default="6g")
-    p.add_argument("--executor-mem", default="4g")
-    p.add_argument("--dask-mem", default="5.5GB")
-    p.add_argument("--driver-mem", default="768m")
-    p.add_argument("--timeout", type=int, default=1800)
-    p.add_argument("--repeats", type=int, default=1)
-    args = p.parse_args()
-    nodes = [tuple(n.split("=")) for n in args.nodes.split(",")]
-    done = {}
+    _ = p.add_argument("--cores")
+    _ = p.add_argument("--worker-mem")
+    _ = p.add_argument("--executor-mem")
+    _ = p.add_argument("--dask-mem")
+    _ = p.add_argument("--driver-mem")
+    _ = p.add_argument("--timeout", type=int)
+    _ = p.add_argument("--repeats", type=int)
+    args = p.parse_args(namespace=Args())
+    nodes = [cast(tuple[str, str], tuple(n.split("="))) for n in args.nodes.split(",")]
+    done: dict[tuple[object, str, object], tuple[int, bool]] = {}
     if Path(args.out).exists():
         with open(args.out) as existing:
-            for r in map(json.loads, existing):
+            for r in cast(Iterator[dict[str, object]], map(json.loads, existing)):
                 key = (r["engine"], str(r["sf"]), r["query"])
                 ok, failed = done.get(key, (0, False))
                 done[key] = (ok + (r["status"] == "ok"), failed or r["status"] != "ok")
@@ -205,7 +238,7 @@ def main():
                         ok + (r["status"] == "ok"),
                         r["status"] != "ok",
                     )
-                    f.write(json.dumps(r) + "\n")
+                    _ = f.write(json.dumps(r) + "\n")
                     f.flush()
                     print(
                         r["engine"],
